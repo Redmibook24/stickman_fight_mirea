@@ -108,7 +108,7 @@ ssh -i ~/.ssh/adcm_vm -p 2222 user@127.0.0.1 "cd ~/stickman-pr7 && docker compos
 | «Сессий не найдено» на втором ПК | проверить, что он подключён к хот-споту ноутбука, а не к другой сети; что на ноутбуке есть правило брандмауэра «Stickman PR7 UDP»; что в логе сервера есть «опубликована» |
 | «Steam недоступен» | запустить Steam и войти, перезапустить клиент |
 | Сессия найдена, но «не ответил за 10 с» | нажать «Назад к поиску» и подключиться ещё раз; если повторяется, перезапустить контейнер командой «Запустить сервер снова» |
-| VM не отвечает по SSH дольше 2 минут | закрыть Docker Desktop, выключить VM (`VBoxManage controlvm adcm-ubuntu2204 poweroff`) и запустить снова |
+| VM не отвечает по SSH дольше 2 минут | закрыть Docker Desktop, выключить VM (`VBoxManage controlvm adcm-ubuntu2204 poweroff`) и запустить снова; проверить, что у VM одно ядро (`VBoxManage showvminfo adcm-ubuntu2204 --machinereadable \| grep cpus`, должно быть `cpus=1`) |
 | Ничего не помогает | показать локальный стенд: включить Docker Desktop и запустить `docker compose -f deploy/compose.yaml -f deploy/compose.steam.yaml up -d --build` на ноутбуке, клиенты так же ищут «В локальной сети» |
 
 После занятия выключить VM:
