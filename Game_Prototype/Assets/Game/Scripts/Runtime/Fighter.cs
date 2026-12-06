@@ -157,6 +157,8 @@ namespace StickmanGame
             All.Add(this);
             LoadSkin();
             m_LastPos = transform.position;
+            if (IsServer && Team == Team.Players)
+                Nick.OnValueChanged += (_, now) => GameApp.Log($"игрок {OwnerClientId} в сети под ником «{now}»");
             if (IsOwner && Team == Team.Players)
             {
                 Nick.Value = new FixedString32Bytes(Settings.Nick);

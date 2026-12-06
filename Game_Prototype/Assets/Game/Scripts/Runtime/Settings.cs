@@ -112,6 +112,8 @@ namespace StickmanGame
         /// </summary>
         public static void ApplyScreen()
         {
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-capture") >= 0)
+                return; // запись видео сама задаёт частоту кадров
             QualitySettings.vSyncCount = VSync ? 1 : 0;
             Application.targetFrameRate = VSync || FpsLimit == 0 ? -1 : FpsLimit;
             foreach (string a in Environment.GetCommandLineArgs())
