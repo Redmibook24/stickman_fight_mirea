@@ -50,7 +50,8 @@ namespace StickmanGame
 
         public static bool Fullscreen
         {
-            get => PlayerPrefs.GetInt("fullscreen", 0) == 1;
+            // По умолчанию полный экран: игра открывается как обычная игра, на весь монитор.
+            get => PlayerPrefs.GetInt("fullscreen", 1) == 1;
             set { PlayerPrefs.SetInt("fullscreen", value ? 1 : 0); ApplyScreen(); }
         }
 
@@ -67,7 +68,13 @@ namespace StickmanGame
             set { PlayerPrefs.SetInt("fps", value); ApplyScreen(); }
         }
 
-        /// <summary>Разрешения монитора без повторов по частоте, от меньшего к большему.</summary>
+        /// <summary>Разрешение рабочего стола Windows: с ним игра запускается по умолчанию.</summary>
+        public static Vector2Int Desktop => new Vector2Int(Display.main.systemWidth, Display.main.systemHeight);
+
+        /// <summary>
+        /// Разрешения монитора без повторов по частоте, от меньшего к большему. Разрешение рабочего
+        /// стола есть всегда, даже если драйвер его не перечислил (бывает с экранами 16:10).
+        /// </summary>
         public static List<Vector2Int> Resolutions()
         {
             var list = new List<Vector2Int>();
@@ -77,14 +84,17 @@ namespace StickmanGame
                 if (v.x >= 960 && !list.Contains(v))
                     list.Add(v);
             }
+            if (!list.Contains(Desktop) && Desktop.x > 0)
+                list.Add(Desktop);
             if (list.Count == 0)
                 list.Add(new Vector2Int(1280, 720));
+            list.Sort((a, b) => (a.x * a.y).CompareTo(b.x * b.y));
             return list;
         }
 
         public static Vector2Int Resolution
         {
-            get => new Vector2Int(PlayerPrefs.GetInt("res_w", 1280), PlayerPrefs.GetInt("res_h", 720));
+            get => new Vector2Int(PlayerPrefs.GetInt("res_w", Desktop.x), PlayerPrefs.GetInt("res_h", Desktop.y));
             set { PlayerPrefs.SetInt("res_w", value.x); PlayerPrefs.SetInt("res_h", value.y); ApplyScreen(); }
         }
 
@@ -97,15 +107,18 @@ namespace StickmanGame
         }
 
         /// <summary>
-        /// Экран меняем, только если игрок сам его настраивал: ключи запуска -screen-width из
-        /// тестов и записи видео не должны перебиваться сохранённым разрешением.
+        /// Применяет экран. Ключи запуска -screen-width и -screen-fullscreen (проверочные прогоны,
+        /// запись видео) важнее настроек: тогда размер окна не трогаем.
         /// </summary>
         public static void ApplyScreen()
         {
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-capture") >= 0)
+                return; // запись видео сама задаёт частоту кадров
             QualitySettings.vSyncCount = VSync ? 1 : 0;
             Application.targetFrameRate = VSync || FpsLimit == 0 ? -1 : FpsLimit;
-            if (!PlayerPrefs.HasKey("res_w") && !PlayerPrefs.HasKey("fullscreen"))
-                return;
+            foreach (string a in Environment.GetCommandLineArgs())
+                if (a == "-screen-width" || a == "-screen-fullscreen")
+                    return;
             var res = Resolution;
             Screen.SetResolution(res.x, res.y, Fullscreen ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed);
         }

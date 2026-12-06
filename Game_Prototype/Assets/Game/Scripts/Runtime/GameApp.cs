@@ -20,7 +20,7 @@ namespace StickmanGame
     ///   -nick Имя -color 3                   ник и цвет ника (номер из палитры)
     ///   -port 7777                           порт UDP
     ///   -autopilot                           играет ИИ (проверка и запись видео)
-    ///   -capture папка -fps 30               сохранять каждый кадр в PNG
+    ///   -capture папка -fps 30 [-realtime]   сохранять каждый кадр в PNG
     ///   -quitafter 90                        выйти через N секунд или через 4 с после конца раунда
     ///   -rounds 2                            сыграть N раундов подряд (хост перезапускает уровень сам)
     /// </summary>
@@ -31,6 +31,7 @@ namespace StickmanGame
         public GameObject EnemyPrefab;
         public GameObject PickupPrefab;
         public GameObject BarrelPrefab;
+        public GameObject CratePrefab;
         public int MaxPlayers = 4;
 
         public static GameApp Instance { get; private set; }
@@ -59,7 +60,7 @@ namespace StickmanGame
             Application.targetFrameRate = 120; // до чтения настроек; Settings.ApplyScreen поправит
             Application.runInBackground = true;
 
-            foreach (var prefab in new[] { MatchPrefab, EnemyPrefab, PickupPrefab, BarrelPrefab })
+            foreach (var prefab in new[] { MatchPrefab, EnemyPrefab, PickupPrefab, BarrelPrefab, CratePrefab })
                 if (prefab != null && !Registered(prefab))
                     m_Net.AddNetworkPrefab(prefab);
 
@@ -109,7 +110,15 @@ namespace StickmanGame
             {
                 Directory.CreateDirectory(m_CaptureDir);
                 // Фиксированный шаг времени на кадр: видео идёт ровно, даже если запись тормозит.
-                Time.captureFramerate = ArgInt("-fps", 30);
+                // -realtime: запись в реальном времени (сетевые режимы, где второй игрок живёт
+                // в своём процессе); иначе фиксированный шаг времени на кадр.
+                if (HasArg("-realtime"))
+                {
+                    QualitySettings.vSyncCount = 0;
+                    Application.targetFrameRate = ArgInt("-fps", 30);
+                }
+                else
+                    Time.captureFramerate = ArgInt("-fps", 30);
                 StartCoroutine(Capture());
             }
 
@@ -125,6 +134,7 @@ namespace StickmanGame
                 Settings.NickColor = ArgInt("-color", 0);
             Settings.Apply();
             Settings.ApplyScreen();
+            Log($"профиль: ник «{Settings.Nick}», цвет ника {Settings.NickColor}");
             m_Ui.SetMode(HostMode);
             m_FindJoin = HasArg("-findjoin");
             if (m_FindJoin) FindGames();

@@ -12,7 +12,7 @@ namespace StickmanGame
     /// Всё решает сервер, клиентам уходит только «взорвалась здесь».
     /// </summary>
     [RequireComponent(typeof(Rigidbody2D))]
-    public class Barrel : NetworkBehaviour
+    public class Barrel : NetworkBehaviour, IBreakable
     {
         public const float Radius = 2.8f;
         public const int MaxDamage = 130;
@@ -73,6 +73,11 @@ namespace StickmanGame
                 int dmg = Mathf.RoundToInt(Mathf.Lerp(MaxDamage, MinDamage, d / Radius));
                 f.ApplyDamage(dmg, to.sqrMagnitude > 0.01f ? to.normalized : Vector2.up, attacker, melee: false);
             }
+
+            // Взрыв разносит ящики рядом.
+            foreach (var crate in Crate.All.ToArray())
+                if (crate != null && crate.IsSpawned && Vector2.Distance(crate.transform.position, pos) < Radius)
+                    crate.ServerDamage(MaxDamage, attacker);
 
             // Цепная реакция с небольшой задержкой: слышно и видно, как бочки рвутся одна за другой.
             foreach (var other in All.ToArray())

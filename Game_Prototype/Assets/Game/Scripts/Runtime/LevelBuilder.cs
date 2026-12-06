@@ -34,9 +34,6 @@ namespace StickmanGame
                     case '#':
                         Wall(solids, x, y, p);
                         break;
-                    case 'C':
-                        Crate(solids, p);
-                        break;
                     case 'T':
                         Tree(solids, p);
                         break;
@@ -63,14 +60,6 @@ namespace StickmanGame
                 var front = Art.Renderer(go.transform, "Front", "wall_front", depth);
                 front.transform.localPosition = Vector3.zero;
             }
-        }
-
-        static void Crate(Transform parent, Vector2 p)
-        {
-            var sr = Art.Renderer(parent, "Crate", "crate", Layers.Depth(p.y - 0.45f));
-            sr.transform.position = p + new Vector2(0f, 0.125f); // холст 16x20: крышка торчит над клеткой
-            sr.gameObject.AddComponent<BoxCollider2D>().size = new Vector2(0.9f, 0.9f);
-            sr.GetComponent<BoxCollider2D>().offset = new Vector2(0f, -0.125f);
         }
 
         static void Tree(Transform parent, Vector2 p)

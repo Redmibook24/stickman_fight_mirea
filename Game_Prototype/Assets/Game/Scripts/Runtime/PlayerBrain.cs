@@ -80,6 +80,21 @@ namespace StickmanGame
         [Rpc(SendTo.Server)]
         void InteractRpc(Vector2 dir) => MatchDirector.Instance?.ServerInteract(m_Fighter, dir);
 
+        [Rpc(SendTo.Server)]
+        void ThrowRpc(Vector2 dir) => MatchDirector.Instance?.ServerThrow(m_Fighter, dir);
+
+        /// <summary>Патроны кончились: ЛКМ метает пустое оружие в прицел, а не щёлкает впустую.</summary>
+        bool OutOfAmmo => !m_Fighter.Stats.Melee && m_Fighter.Ammo.Value == 0;
+        float m_NextThrow;
+
+        void TryThrow(Vector2 dir)
+        {
+            if (Time.time < m_NextThrow)
+                return;
+            m_NextThrow = Time.time + 0.4f;
+            ThrowRpc(dir);
+        }
+
         void Update()
         {
             if (!IsOwner || !IsSpawned)
@@ -115,7 +130,9 @@ namespace StickmanGame
 
             if (kb.spaceKey.wasPressedThisFrame)
                 TryDash(m_Move.sqrMagnitude > 0.01f ? m_Move : m_Fighter.AimDir);
-            if (mouse.leftButton.isPressed && !IsDashing)
+            if (mouse.leftButton.wasPressedThisFrame && !IsDashing && OutOfAmmo)
+                TryThrow(m_Fighter.AimDir);
+            else if (mouse.leftButton.isPressed && !IsDashing && !OutOfAmmo)
                 TryAttack();
             if (mouse.rightButton.wasPressedThisFrame || kb.eKey.wasPressedThisFrame)
                 InteractRpc(m_Fighter.AimDir);
@@ -241,7 +258,7 @@ namespace StickmanGame
                 }
                 else if (see && !armedGun && !st.Melee && dist < 7f)
                 {
-                    AutoInteract(to.normalized); // пустой ствол бросаем во врага
+                    TryThrow(to.normalized); // пустой ствол бросаем во врага
                 }
                 if (see && dist < 3.5f && dist > 1.8f && Random.value < 0.02f)
                     TryDash(to);
@@ -281,7 +298,11 @@ namespace StickmanGame
         }
     }
 
-    /// <summary>Прямая видимость: мешают только неподвижные стены, ящики и стволы деревьев.</summary>
+    /// <summary>
+    /// Прямая видимость: мешают только стены и стволы деревьев. Ящики и бочки не загораживают
+    /// обзор: враг видит игрока за ящиком и стреляет, но пуля бьётся о ящик и ломает его.
+    /// Так за ящиком можно прятаться, пока он цел.
+    /// </summary>
     public static class Sight
     {
         static readonly RaycastHit2D[] s_Hits = new RaycastHit2D[16];

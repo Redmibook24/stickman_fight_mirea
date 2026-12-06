@@ -197,7 +197,9 @@ namespace StickmanGame
 
         // ---------------- настройки ----------------
 
-        Text m_FullscreenValue, m_ResValue, m_VsyncValue, m_FpsValue;
+        Text m_FullscreenValue, m_VsyncValue, m_FpsValue;
+        Dropdown m_Resolution;
+        List<Vector2Int> m_ResOptions;
 
         void BuildSettings()
         {
@@ -220,7 +222,7 @@ namespace StickmanGame
             SliderRow(col, "Звуки", Settings.Effects, v => { Settings.Effects = v; });
             SliderRow(col, "Тряска экрана", Settings.Shake, v => Settings.Shake = v);
             m_FullscreenValue = ButtonRow(col, "Полный экран", () => Settings.Fullscreen = !Settings.Fullscreen);
-            m_ResValue = ButtonRow(col, "Разрешение", () => Settings.Resolution = Settings.Next(Settings.Resolutions(), Settings.Resolution));
+            m_Resolution = ResolutionRow(col);
             m_VsyncValue = ButtonRow(col, "Вертикальная синхронизация", () => Settings.VSync = !Settings.VSync);
             m_FpsValue = ButtonRow(col, "Ограничение кадров", () => Settings.FpsLimit = Settings.Next(Settings.FpsOptions, Settings.FpsLimit));
 
@@ -258,6 +260,49 @@ namespace StickmanGame
             });
         }
 
+        /// <summary>Разрешение выпадающим списком: все варианты видны сразу, разрешение экрана подписано.</summary>
+        Dropdown ResolutionRow(RectTransform parent)
+        {
+            var row = Row(parent, 64f);
+            var label = Label(row, "Разрешение", 32, Palette.Text, TextAnchor.MiddleLeft, bold: true);
+            label.gameObject.AddComponent<LayoutElement>().preferredWidth = 520f;
+            var go = DefaultControls.CreateDropdown(new DefaultControls.Resources());
+            go.transform.SetParent(row, false);
+            go.AddComponent<LayoutElement>().preferredWidth = 560f;
+            var dd = go.GetComponent<Dropdown>();
+            m_ResOptions = Settings.Resolutions();
+            dd.ClearOptions();
+            var labels = new List<string>();
+            foreach (var r in m_ResOptions)
+                labels.Add(r == Settings.Desktop ? $"{r.x} × {r.y}  (экран)" : $"{r.x} × {r.y}");
+            dd.AddOptions(labels);
+            // Оформление под меню: тёмные поля, костяной текст, пурпурная подсветка выбранного.
+            foreach (var t in go.GetComponentsInChildren<Text>(true))
+            {
+                t.font = m_Font;
+                t.fontSize = 28;
+                t.color = Palette.Text;
+                t.alignment = TextAnchor.MiddleCenter;
+            }
+            foreach (var img in go.GetComponentsInChildren<Image>(true))
+                img.color = img.name == "Item Background" ? new Color(0.2f, 0.08f, 0.24f, 1f)
+                    : img.name == "Item Checkmark" ? Palette.Cyan
+                    : new Color(0.12f, 0.05f, 0.16f, 0.98f);
+            var item = dd.template.GetComponentInChildren<Toggle>(true);
+            var colors = item.colors;
+            colors.highlightedColor = Palette.Pink;
+            colors.selectedColor = Palette.Pink;
+            item.colors = colors;
+            ((RectTransform)item.transform).sizeDelta = new Vector2(0f, 48f);
+            dd.template.sizeDelta = new Vector2(0f, 360f);
+            dd.onValueChanged.AddListener(i =>
+            {
+                Settings.Resolution = m_ResOptions[i];
+                Sfx.Play("ui_click", 0.6f, 0f);
+            });
+            return dd;
+        }
+
         Text ButtonRow(RectTransform parent, string name, Action onClick)
         {
             var row = Row(parent, 64f);
@@ -272,7 +317,8 @@ namespace StickmanGame
         {
             var r = Settings.Resolution;
             m_FullscreenValue.text = Settings.Fullscreen ? "ВКЛ" : "ВЫКЛ";
-            m_ResValue.text = $"{r.x} × {r.y}";
+            int index = m_ResOptions.IndexOf(r);
+            m_Resolution.SetValueWithoutNotify(index >= 0 ? index : m_ResOptions.Count - 1);
             m_VsyncValue.text = Settings.VSync ? "ВКЛ" : "ВЫКЛ";
             m_FpsValue.text = Settings.VSync ? "по монитору (синхронизация)" : Settings.FpsLabel(Settings.FpsLimit);
         }
