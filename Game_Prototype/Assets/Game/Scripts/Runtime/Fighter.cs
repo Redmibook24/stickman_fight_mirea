@@ -32,10 +32,10 @@ namespace StickmanGame
         /// <summary>Перекат: пока он идёт, пули проходят мимо. Пишет владелец, как и движение.</summary>
         public readonly NetworkVariable<bool> Rolling = new NetworkVariable<bool>(false,
             NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
-        /// <summary>Ник и цвет кофты игрока: задаются в меню и пишутся владельцем при входе.</summary>
+        /// <summary>Ник и цвет ника игрока: задаются в меню и пишутся владельцем при входе.</summary>
         public readonly NetworkVariable<FixedString32Bytes> Nick = new NetworkVariable<FixedString32Bytes>(default,
             NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
-        public readonly NetworkVariable<byte> Look = new NetworkVariable<byte>(0,
+        public readonly NetworkVariable<byte> NickColor = new NetworkVariable<byte>(0,
             NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         /// <summary>Вид врага; задаёт сервер до появления, клиенты получают вместе с объектом.</summary>
         public readonly NetworkVariable<EnemyKind> Kind = new NetworkVariable<EnemyKind>(EnemyKind.Regular);
@@ -96,7 +96,6 @@ namespace StickmanGame
         Sprite[] m_Down, m_Up, m_Side, m_Roll, m_Idle;
         Sprite[] m_BaseDown, m_BaseUp, m_BaseSide, m_BaseRoll, m_BaseIdle;
         Sprite m_DeadSprite, m_BaseDead;
-        int m_ShownLook = -1;
         Color m_KindTint = Color.white;
         float m_RollSpin;
         int m_LastStep = -1;
@@ -161,7 +160,7 @@ namespace StickmanGame
             if (IsOwner && Team == Team.Players)
             {
                 Nick.Value = new FixedString32Bytes(Settings.Nick);
-                Look.Value = (byte)Settings.Jacket;
+                NickColor.Value = (byte)Settings.NickColor;
             }
             if (IsServer)
             {
@@ -207,22 +206,9 @@ namespace StickmanGame
             ApplyLook();
         }
 
-        /// <summary>Перекраска кофты игрока в выбранный цвет; у врагов спрайты как есть.</summary>
         void ApplyLook()
         {
-            m_ShownLook = Look.Value;
-            if (Team != Team.Players)
-            {
-                m_Down = m_BaseDown; m_Up = m_BaseUp; m_Side = m_BaseSide; m_Roll = m_BaseRoll; m_Idle = m_BaseIdle; m_DeadSprite = m_BaseDead;
-                return;
-            }
-            Color c = Palette.Jacket(Look.Value);
-            m_Down = Art.Recolor(m_BaseDown, c);
-            m_Up = Art.Recolor(m_BaseUp, c);
-            m_Side = Art.Recolor(m_BaseSide, c);
-            m_Roll = m_BaseRoll != null ? Art.Recolor(m_BaseRoll, c) : null;
-            m_Idle = m_BaseIdle != null ? Art.Recolor(m_BaseIdle, c) : null;
-            m_DeadSprite = Art.Recolor(m_BaseDead, c);
+            m_Down = m_BaseDown; m_Up = m_BaseUp; m_Side = m_BaseSide; m_Roll = m_BaseRoll; m_Idle = m_BaseIdle; m_DeadSprite = m_BaseDead;
         }
 
         // ---------------- сервер: бой ----------------
@@ -412,8 +398,6 @@ namespace StickmanGame
         {
             if (!IsSpawned)
                 return;
-            if (Look.Value != m_ShownLook)
-                ApplyLook();
 
             if (IsDead != m_ShownDead)
             {

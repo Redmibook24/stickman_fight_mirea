@@ -1,8 +1,8 @@
-﻿[Game 18:40:33] поиск игр в локальной сети
-[Game 18:40:34] найдена игра ARTEM (192.168.56.1:7790), режим Deathmatch, игроков 1/4
-[Game 18:40:34] подключение к 192.168.56.1:7790
-[Game 18:40:34] уровень построен: 48x30 клеток
-[Game 18:40:34] подключено к серверу
-[Game 18:42:07] матч окончен, победил игрок 0, время 99,5 с
-[Game 18:42:11] автоматический выход, итог: Finished, режим Deathmatch, волна 0, очки 0, убийств у меня 3
-[Game 18:42:11] в меню: [Disconnect Event][Client-1][TransportClientId-4294967296][TransportShutdown] NetworkConnectionManager was shutdown. The transport was shutdown.
+﻿[Game 19:26:18] поиск игр в локальной сети
+[Game 19:26:19] найдена игра ARTEM (172.29.160.1:7790), режим Deathmatch, игроков 1/4
+[Game 19:26:19] подключение к 172.29.160.1:7790
+[Game 19:26:19] уровень построен: 48x30 клеток
+[Game 19:26:19] подключено к серверу
+[Game 19:27:33] матч окончен (Deathmatch), победил игрок 0 (Жердяй52), время 80,4 с
+[Game 19:27:37] автоматический выход, итог: Finished, режим Deathmatch, волна 0, очки 0, убийств у меня 2
+[Game 19:27:37] в меню: [Disconnect Event][Client-1][TransportClientId-4294967296][TransportShutdown] NetworkConnectionManager was shutdown. The transport was shutdown.

@@ -3,7 +3,7 @@ using UnityEngine;
 namespace StickmanGame
 {
     /// <summary>
-    /// Круг точки захвата на полу. Цвет говорит, что с точкой: белый, свободна; цвет кофты
+    /// Круг точки захвата на полу. Цвет говорит, что с точкой: белый, свободна; цвет ника
     /// игрока, держит он; жёлтый мигающий, спорная. Картинка рисуется у каждого игрока сама,
     /// по сети приходят только номер позиции и владелец.
     /// </summary>
@@ -44,7 +44,7 @@ namespace StickmanGame
             {
                 foreach (var f in Fighter.All)
                     if (f.Team == Team.Players && (int)f.OwnerClientId + 1 == owner)
-                        c = Palette.Jacket(f.Look.Value);
+                        c = Palette.Nick(f.NickColor.Value);
             }
             // HDR-яркость кольца: bloom делает его светящимся, точку видно издалека.
             m_Ring.color = new Color(c.r * 1.6f, c.g * 1.6f, c.b * 1.6f, 1f);

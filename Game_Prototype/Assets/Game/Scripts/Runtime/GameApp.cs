@@ -17,7 +17,7 @@ namespace StickmanGame
     ///   -single | -host | -join 127.0.0.1    сразу запустить режим
     ///   -findjoin                            найти игру в локальной сети и подключиться к первой
     ///   -mode survival | pvp | koth          режим для -host (одиночная игра всегда выживание)
-    ///   -nick Имя -color 3                   ник и цвет кофты (номер из палитры)
+    ///   -nick Имя -color 3                   ник и цвет ника (номер из палитры)
     ///   -port 7777                           порт UDP
     ///   -autopilot                           играет ИИ (проверка и запись видео)
     ///   -capture папка -fps 30               сохранять каждый кадр в PNG
@@ -122,7 +122,7 @@ namespace StickmanGame
             if (Arg("-nick") != null)
                 Settings.Nick = Arg("-nick");
             if (Arg("-color") != null)
-                Settings.Jacket = ArgInt("-color", 0);
+                Settings.NickColor = ArgInt("-color", 0);
             Settings.Apply();
             Settings.ApplyScreen();
             m_Ui.SetMode(HostMode);

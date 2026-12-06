@@ -14,7 +14,7 @@
 | RPG Audio | Kenney | CC0 | https://kenney.nl/assets/rpg-audio | перекат, подбор оружия, пустой магазин |
 | Digital Audio | Kenney | CC0 | https://kenney.nl/assets/digital-audio | враг заметил игрока |
 | Interface Sounds | Kenney | CC0 | https://kenney.nl/assets/interface-sounds | наведение на кнопку, «назад» в меню |
-| The Essential Retro Video Game Sound Effects Collection [512 sounds] | Juhani Junkala (SubspaceAudio) | CC0 | https://opengameart.org/content/512-sound-effects-8-bit-style | выстрелы пистолета и дробовика, взмах, удары кулаком и битой, попадания, урон игрока, смерть врага и игрока, аптечка, очки, итог раунда, нажатие в меню, пауза |
+| The Essential Retro Video Game Sound Effects Collection [512 sounds] | Juhani Junkala (SubspaceAudio) | CC0 | https://opengameart.org/content/512-sound-effects-8-bit-style | взрывы, выстрелы пистолета и дробовика, взмах, удары кулаком и битой, попадания, урон игрока, смерть врага и игрока, аптечка, очки, итог раунда, нажатие в меню, пауза |
 | 5 Chiptunes (Action) | Juhani Junkala (SubspaceAudio) | CC0 | https://opengameart.org/content/5-chiptunes-action | музыка меню (Title Screen) и боя (Level 1) |
 
 ## Как устроено в игре
@@ -31,6 +31,7 @@
 | `swing` | взмах битой или кулаком, бросок оружия |
 | `punch`, `bat_hit` | удар кулаком или битой попал |
 | `hit_wall` | пуля или брошенное оружие ударились в стену |
+| `explosion` | взрыв бочки |
 | `hit` | пуля попала во врага |
 | `hurt` | игрок получил урон (слышит только он сам) |
 | `death`, `player_death` | смерть врага, смерть игрока |

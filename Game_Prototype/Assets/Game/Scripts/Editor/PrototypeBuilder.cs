@@ -206,7 +206,7 @@ namespace StickmanGame.Editor
     public class PixelSpriteImport : AssetPostprocessor
     {
         // Версия правил импорта: при изменении Unity переимпортирует спрайты сам.
-        public override uint GetVersion() => 2;
+        public override uint GetVersion() => 3;
 
         void OnPreprocessTexture()
         {
@@ -221,8 +221,7 @@ namespace StickmanGame.Editor
             ti.mipmapEnabled = false;
             ti.alphaIsTransparency = true;
             ti.wrapMode = TextureWrapMode.Clamp;
-            // Пиксели читаются в игре: так перекрашивается кофта игрока в выбранный цвет.
-            ti.isReadable = true;
+            ti.isReadable = false;
         }
     }
 }

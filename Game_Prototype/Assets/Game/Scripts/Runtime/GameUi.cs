@@ -30,7 +30,7 @@ namespace StickmanGame
         Image m_ModeSurvival, m_ModePvp, m_ModeKoth;
         InputField m_Nick;
         readonly List<Image> m_Swatches = new List<Image>();
-        readonly Dictionary<Fighter, Text> m_Names = new Dictionary<Fighter, Text>();
+        readonly Dictionary<Fighter, NameTag> m_Names = new Dictionary<Fighter, NameTag>();
         Text m_ModeNote, m_BrowserStatus, m_HostInfo, m_Board, m_Banner;
         RectTransform m_BrowserList;
         float m_BannerUntil;
@@ -147,12 +147,12 @@ namespace StickmanGame
             PickMode(GameMode.Survival);
         }
 
-        /// <summary>Справа снизу: ник и цвет кофты. Сохраняются сразу, в сети видны другим игрокам.</summary>
+        /// <summary>Справа снизу: ник и его цвет. Сохраняются сразу, в сети видны другим игрокам.</summary>
         void BuildProfile(RectTransform root)
         {
             var box = Panel(root, "Profile", new Color(0.12f, 0.05f, 0.16f, 0.9f));
             Place(box, new Vector2(1f, 0f), new Vector2(-40f, 36f), new Vector2(520f, 210f), new Vector2(1f, 0f));
-            var cap = Label(box, "ТВОЙ НИК И ЦВЕТ КОФТЫ", 24, Palette.Dim, TextAnchor.UpperLeft, bold: true);
+            var cap = Label(box, "ТВОЙ НИК И ЕГО ЦВЕТ", 24, Palette.Dim, TextAnchor.UpperLeft, bold: true);
             Place(cap.rectTransform, new Vector2(0f, 1f), new Vector2(20f, -14f), new Vector2(480f, 34f), new Vector2(0f, 1f));
             m_Nick = MakeInput(box, Settings.Nick);
             m_Nick.characterLimit = Settings.MaxNickLength;
@@ -169,17 +169,17 @@ namespace StickmanGame
             h.spacing = 8f;
             h.childControlWidth = true;
             h.childControlHeight = true;
-            for (int i = 0; i < Palette.Jackets.Length; i++)
+            for (int i = 0; i < Palette.NickColors.Length; i++)
             {
                 int index = i;
-                var sw = MakeImage(row, "Swatch", Palette.Jackets[i]);
+                var sw = MakeImage(row, "Swatch", Palette.NickColors[i]);
                 sw.gameObject.AddComponent<LayoutElement>().preferredWidth = 52f;
                 var o = sw.gameObject.AddComponent<Outline>();
                 o.effectDistance = new Vector2(4f, -4f);
                 var b = sw.gameObject.AddComponent<Button>();
                 b.onClick.AddListener(() =>
                 {
-                    Settings.Jacket = index;
+                    Settings.NickColor = index;
                     Settings.Save();
                     Sfx.Play("ui_click", 0.6f, 0f);
                     UpdateSwatches();
@@ -192,7 +192,7 @@ namespace StickmanGame
         void UpdateSwatches()
         {
             for (int i = 0; i < m_Swatches.Count; i++)
-                m_Swatches[i].GetComponent<Outline>().effectColor = i == Settings.Jacket ? Color.white : new Color(0f, 0f, 0f, 0.6f);
+                m_Swatches[i].GetComponent<Outline>().effectColor = i == Settings.NickColor ? Color.white : new Color(0f, 0f, 0f, 0.6f);
         }
 
         // ---------------- настройки ----------------
@@ -659,31 +659,50 @@ namespace StickmanGame
             return sb.ToString().TrimEnd();
         }
 
-        /// <summary>Ники над головами игроков в сетевой игре, цветом их кофты.</summary>
+        /// <summary>
+        /// Над каждым игроком стрелка цветом его ника, в сетевой игре над стрелкой сам ник.
+        /// По стрелке своего персонажа легко найти в толпе одинаковых существ.
+        /// </summary>
         void UpdateNames()
         {
             var cam = Camera.main;
-            bool show = m_Hud.activeSelf && !GameApp.IsSingleplayer && cam != null;
+            bool hud = m_Hud.activeSelf && cam != null;
+            bool nicks = hud && !GameApp.IsSingleplayer;
             foreach (var f in Fighter.All)
             {
-                if (f.Team != Team.Players || !m_Names.ContainsKey(f) && !show)
+                if (f.Team != Team.Players)
                     continue;
-                if (!m_Names.TryGetValue(f, out var label))
+                if (!m_Names.TryGetValue(f, out var tag))
                 {
-                    label = Label(m_PopupLayer, "", 24, Color.white, TextAnchor.MiddleCenter, bold: true);
-                    label.rectTransform.anchorMin = label.rectTransform.anchorMax = Vector2.zero;
-                    label.rectTransform.sizeDelta = new Vector2(300f, 36f);
-                    Glow(label, Color.black);
-                    m_Names[f] = label;
+                    tag = new NameTag
+                    {
+                        Label = Label(m_PopupLayer, "", 24, Color.white, TextAnchor.MiddleCenter, bold: true),
+                        Arrow = MakeImage(m_PopupLayer, "Arrow", Color.white),
+                    };
+                    tag.Label.rectTransform.anchorMin = tag.Label.rectTransform.anchorMax = Vector2.zero;
+                    tag.Label.rectTransform.sizeDelta = new Vector2(300f, 36f);
+                    Glow(tag.Label, Color.black);
+                    tag.Arrow.sprite = ArrowSprite();
+                    tag.Arrow.raycastTarget = false;
+                    tag.Arrow.rectTransform.anchorMin = tag.Arrow.rectTransform.anchorMax = Vector2.zero;
+                    tag.Arrow.rectTransform.sizeDelta = new Vector2(28f, 20f);
+                    tag.Arrow.gameObject.AddComponent<Outline>().effectColor = Color.black;
+                    m_Names[f] = tag;
                 }
-                label.gameObject.SetActive(show && !f.IsDead);
-                if (!label.gameObject.activeSelf)
+                bool alive = hud && !f.IsDead;
+                tag.Arrow.gameObject.SetActive(alive);
+                tag.Label.gameObject.SetActive(alive && nicks);
+                if (!alive)
                     continue;
-                label.text = f.DisplayName;
-                label.color = Palette.Jacket(f.Look.Value);
-                Vector2 sp = cam.WorldToScreenPoint(f.Position + Vector2.up * 2.25f);
-                RectTransformUtility.ScreenPointToLocalPointInRectangle(m_Root, sp, null, out var local);
-                label.rectTransform.anchoredPosition = local + m_Root.rect.size * 0.5f;
+                Color c = Palette.Nick(f.NickColor.Value);
+                // Стрелка покачивается вверх-вниз: заметна, но не мешает смотреть на бой.
+                float bob = Mathf.Sin(Time.unscaledTime * 5f + f.OwnerClientId) * 0.06f;
+                Vector2 arrowPos = ToCanvas(cam, f.Position + Vector2.up * (2.15f + bob));
+                tag.Arrow.rectTransform.anchoredPosition = arrowPos;
+                tag.Arrow.color = c;
+                tag.Label.text = f.DisplayName;
+                tag.Label.color = c;
+                tag.Label.rectTransform.anchoredPosition = arrowPos + new Vector2(0f, 30f);
             }
             // Ушедшие игроки: их подписи убираем.
             var gone = new List<Fighter>();
@@ -692,9 +711,38 @@ namespace StickmanGame
                     gone.Add(kv.Key);
             foreach (var f in gone)
             {
-                if (m_Names[f] != null) Destroy(m_Names[f].gameObject);
+                if (m_Names[f].Label != null) Destroy(m_Names[f].Label.gameObject);
+                if (m_Names[f].Arrow != null) Destroy(m_Names[f].Arrow.gameObject);
                 m_Names.Remove(f);
             }
+        }
+
+        class NameTag
+        {
+            public Text Label;
+            public Image Arrow;
+        }
+
+        Vector2 ToCanvas(Camera cam, Vector2 world)
+        {
+            Vector2 sp = cam.WorldToScreenPoint(world);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(m_Root, sp, null, out var local);
+            return local + m_Root.rect.size * 0.5f;
+        }
+
+        static Sprite s_Arrow;
+
+        /// <summary>Треугольник остриём вниз, 7x5 пикселей: стрелка в пиксельном стиле.</summary>
+        static Sprite ArrowSprite()
+        {
+            if (s_Arrow != null)
+                return s_Arrow;
+            var tex = new Texture2D(7, 5, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+            for (int y = 0; y < 5; y++)
+                for (int x = 0; x < 7; x++)
+                    tex.SetPixel(x, y, Mathf.Abs(x - 3) <= y - 1 || (y == 0 && x == 3) ? Color.white : Color.clear);
+            tex.Apply();
+            return s_Arrow = Sprite.Create(tex, new Rect(0, 0, 7, 5), new Vector2(0.5f, 0.5f), 16f);
         }
 
         static int CountPlayers()

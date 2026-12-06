@@ -5,7 +5,7 @@ using UnityEngine;
 namespace StickmanGame
 {
     /// <summary>
-    /// Настройки игрока: ник, цвет кофты, громкость, экран, тряска. Хранятся в PlayerPrefs
+    /// Настройки игрока: ник, цвет ника, громкость, экран, тряска. Хранятся в PlayerPrefs
     /// на этом компьютере и применяются сразу при изменении.
     /// </summary>
     public static class Settings
@@ -35,10 +35,10 @@ namespace StickmanGame
             }
         }
 
-        public static int Jacket
+        public static int NickColor
         {
-            get => Mathf.Clamp(PlayerPrefs.GetInt("jacket", 0), 0, Palette.Jackets.Length - 1);
-            set => PlayerPrefs.SetInt("jacket", value);
+            get => Mathf.Clamp(PlayerPrefs.GetInt("nick_color", 0), 0, Palette.NickColors.Length - 1);
+            set => PlayerPrefs.SetInt("nick_color", value);
         }
 
         public static float Master { get => PlayerPrefs.GetFloat("vol_master", 0.9f); set { PlayerPrefs.SetFloat("vol_master", value); Apply(); } }
