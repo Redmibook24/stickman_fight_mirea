@@ -93,13 +93,15 @@ namespace StickmanGame
         Transform m_Visual, m_WeaponPivot;
         SpriteRenderer m_BodySr, m_WeaponSr, m_FlashSr, m_ShadowSr;
         Collider2D m_Collider;
-        Sprite[] m_Down, m_Up, m_Side, m_Roll;
-        Sprite[] m_BaseDown, m_BaseUp, m_BaseSide, m_BaseRoll;
+        Sprite[] m_Down, m_Up, m_Side, m_Roll, m_Idle;
+        Sprite[] m_BaseDown, m_BaseUp, m_BaseSide, m_BaseRoll, m_BaseIdle;
         Sprite m_DeadSprite, m_BaseDead;
         int m_ShownLook = -1;
         Color m_KindTint = Color.white;
         float m_RollSpin;
         int m_LastStep = -1;
+        // Сдвиг фазы стойки: враги на постах «дышат» не в такт друг другу.
+        readonly float m_IdlePhase = Random.Range(0f, 1f);
 
         void Step()
         {
@@ -136,10 +138,10 @@ namespace StickmanGame
             m_Visual = new GameObject("Visual").transform;
             m_Visual.SetParent(transform, false);
             m_ShadowSr = Art.Renderer(m_Visual, "Shadow", "shadow", Layers.Decal + 1);
-            // Холст 32x32 с центром посередине: поднимаем на метр минус поля, чтобы ступни
-            // стояли на точке объекта (там же коллайдер и тень).
+            // Холст 32x32 с центром посередине, ступни у нижнего края: поднимаем на метр,
+            // чтобы ноги стояли на точке объекта (там же коллайдер и тень).
             m_BodySr = Art.Renderer(m_Visual, "Body", null, Layers.Character);
-            m_BodySr.transform.localPosition = new Vector3(0f, 0.75f, 0f);
+            m_BodySr.transform.localPosition = new Vector3(0f, 1f, 0f);
             m_WeaponPivot = new GameObject("WeaponPivot").transform;
             m_WeaponPivot.SetParent(m_Visual, false);
             m_WeaponPivot.localPosition = new Vector3(0f, HandHeight, 0f);
@@ -200,6 +202,7 @@ namespace StickmanGame
             m_BaseUp = Art.TryFrames(skin + "_up") ?? m_BaseDown;
             m_BaseSide = Art.TryFrames(skin + "_side") ?? m_BaseDown;
             m_BaseRoll = Art.TryFrames(skin + "_roll");
+            m_BaseIdle = Art.TryFrames(skin + "_idle");
             m_BaseDead = Art.Get(skin + "_dead");
             ApplyLook();
         }
@@ -210,7 +213,7 @@ namespace StickmanGame
             m_ShownLook = Look.Value;
             if (Team != Team.Players)
             {
-                m_Down = m_BaseDown; m_Up = m_BaseUp; m_Side = m_BaseSide; m_Roll = m_BaseRoll; m_DeadSprite = m_BaseDead;
+                m_Down = m_BaseDown; m_Up = m_BaseUp; m_Side = m_BaseSide; m_Roll = m_BaseRoll; m_Idle = m_BaseIdle; m_DeadSprite = m_BaseDead;
                 return;
             }
             Color c = Palette.Jacket(Look.Value);
@@ -218,6 +221,7 @@ namespace StickmanGame
             m_Up = Art.Recolor(m_BaseUp, c);
             m_Side = Art.Recolor(m_BaseSide, c);
             m_Roll = m_BaseRoll != null ? Art.Recolor(m_BaseRoll, c) : null;
+            m_Idle = m_BaseIdle != null ? Art.Recolor(m_BaseIdle, c) : null;
             m_DeadSprite = Art.Recolor(m_BaseDead, c);
         }
 
@@ -454,7 +458,8 @@ namespace StickmanGame
                 m_RollSpin += Time.deltaTime;
                 if (m_Roll != null)
                 {
-                    m_BodySr.sprite = m_Roll[Mathf.FloorToInt(m_RollSpin * 14f) % m_Roll.Length];
+                    // Все кадры переката укладываются в его длительность (0,34 с).
+                    m_BodySr.sprite = m_Roll[Mathf.Min(m_Roll.Length - 1, Mathf.FloorToInt(m_RollSpin / 0.34f * m_Roll.Length))];
                     m_BodySr.transform.localRotation = Quaternion.identity;
                 }
                 else
@@ -474,7 +479,11 @@ namespace StickmanGame
                 else
                     m_AnimTime = 0f;
                 int frame = speed > 0.4f ? Mathf.FloorToInt(m_AnimTime * 10f) % set.Length : 0;
-                m_BodySr.sprite = set[frame];
+                // На месте играет анимация стойки (дыхание), если она нарисована.
+                if (speed <= 0.4f && m_Idle != null)
+                    m_BodySr.sprite = m_Idle[Mathf.FloorToInt((Time.time + m_IdlePhase) * 8f) % m_Idle.Length];
+                else
+                    m_BodySr.sprite = set[frame];
                 // Шаг звучит дважды за цикл анимации, на кадрах, где нога касается пола.
                 int beat = speed > 0.4f ? Mathf.FloorToInt(m_AnimTime * 10f) / 2 : -1;
                 if (beat != m_LastStep && beat >= 0)

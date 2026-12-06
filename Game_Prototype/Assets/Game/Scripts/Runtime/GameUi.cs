@@ -296,7 +296,7 @@ namespace StickmanGame
         /// <summary>Подсветить выбранный режим (вызывается и из GameApp при запуске с ключом -mode).</summary>
         public void SetMode(GameMode mode)
         {
-            Color on = new Color(1f, 0.24f, 0.6f, 1f), off = new Color(0.12f, 0.05f, 0.16f, 0.95f);
+            Color on = Palette.Pink, off = new Color(0.12f, 0.05f, 0.16f, 0.95f);
             m_ModeSurvival.color = mode == GameMode.Survival ? on : off;
             m_ModePvp.color = mode == GameMode.Deathmatch ? on : off;
             m_ModeKoth.color = mode == GameMode.KingOfHill ? on : off;

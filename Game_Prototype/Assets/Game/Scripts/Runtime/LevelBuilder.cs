@@ -82,7 +82,9 @@ namespace StickmanGame
             trunk.transform.position = p;
             trunk.AddComponent<CircleCollider2D>().radius = 0.35f;
             var crown = Art.Renderer(trunk.transform, "Crown", "tree", Layers.Depth(p.y - 0.3f));
-            crown.transform.localPosition = new Vector3(0f, 1.2f, 0f); // холст 32x48: основание ствола у точки клетки
+            // Основание ствола у нижнего края спрайта: поднимаем на половину высоты, чуть ниже точки клетки.
+            float half = crown.sprite != null ? crown.sprite.bounds.extents.y : 1.5f;
+            crown.transform.localPosition = new Vector3(0f, half - 0.3f, 0f);
             s_Crowns.Add(crown);
         }
 

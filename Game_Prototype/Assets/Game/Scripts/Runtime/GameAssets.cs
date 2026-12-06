@@ -9,13 +9,15 @@ namespace StickmanGame
     /// </summary>
     public static class Palette
     {
-        public static readonly Color Background = new Color32(0x1a, 0x0f, 0x1f, 0xff);
-        public static readonly Color Pink = new Color32(0xff, 0x3d, 0x9a, 0xff);
-        public static readonly Color Cyan = new Color32(0x3f, 0xd0, 0xc9, 0xff);
-        public static readonly Color Yellow = new Color32(0xff, 0xe0, 0x66, 0xff);
-        public static readonly Color Blood = new Color32(0xa3, 0x12, 0x2a, 0xff);
-        public static readonly Color Text = new Color32(0xf7, 0xf1, 0xff, 0xff);
-        public static readonly Color Dim = new Color32(0x9a, 0x8a, 0xb0, 0xff);
+        // Палитра взята из спрайтов художника: пурпур стен, жёлтые глаза существ, костяной
+        // цвет врагов на почти чёрно-фиолетовом фоне. Имена полей остались от первой палитры.
+        public static readonly Color Background = new Color32(0x14, 0x0d, 0x18, 0xff);
+        public static readonly Color Pink = new Color32(0xc6, 0x4f, 0xc4, 0xff);   // пурпур, основной акцент
+        public static readonly Color Cyan = new Color32(0xf5, 0xe2, 0x3c, 0xff);   // жёлтый, второй акцент
+        public static readonly Color Yellow = new Color32(0xff, 0xb8, 0x4a, 0xff); // янтарный: очки, предупреждения
+        public static readonly Color Blood = new Color32(0x8e, 0x1d, 0x1d, 0xff);
+        public static readonly Color Text = new Color32(0xec, 0xe6, 0xd0, 0xff);   // костяной
+        public static readonly Color Dim = new Color32(0xa0, 0x97, 0xa8, 0xff);
 
         /// <summary>Цвета кофты на выбор в меню. Первый совпадает с тем, каким её рисует художник.</summary>
         public static readonly Color[] Jackets =

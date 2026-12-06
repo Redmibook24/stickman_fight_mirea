@@ -185,7 +185,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 786253008bd663c4696cd65eb768c4dc, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::StickmanGame.Fighter
-  ShowTopMostFoldoutHeaderGroup: 1
+  ShowTopMostFoldoutHeaderGroup: 0
   Team: 0
   Skin: player
   MaxHp: 100
