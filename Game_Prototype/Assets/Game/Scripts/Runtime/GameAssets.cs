@@ -16,7 +16,21 @@ namespace StickmanGame
         public static readonly Color Blood = new Color32(0xa3, 0x12, 0x2a, 0xff);
         public static readonly Color Text = new Color32(0xf7, 0xf1, 0xff, 0xff);
         public static readonly Color Dim = new Color32(0x9a, 0x8a, 0xb0, 0xff);
-        public static readonly Color Player2 = new Color(1f, 0.75f, 0.45f);
+
+        /// <summary>Цвета кофты на выбор в меню. Первый совпадает с тем, каким её рисует художник.</summary>
+        public static readonly Color[] Jackets =
+        {
+            new Color32(0x3f, 0xd0, 0xc9, 0xff), // бирюзовый
+            new Color32(0xff, 0x3d, 0x9a, 0xff), // розовый
+            new Color32(0xff, 0xd8, 0x3a, 0xff), // жёлтый
+            new Color32(0x63, 0xd6, 0x4f, 0xff), // зелёный
+            new Color32(0xff, 0x8c, 0x2e, 0xff), // оранжевый
+            new Color32(0x9b, 0x5c, 0xff, 0xff), // фиолетовый
+            new Color32(0xe8, 0x33, 0x3a, 0xff), // красный
+            new Color32(0xf2, 0xf2, 0xf2, 0xff), // белый
+        };
+
+        public static Color Jacket(int index) => Jackets[Mathf.Clamp(index, 0, Jackets.Length - 1)];
     }
 
     /// <summary>
@@ -91,6 +105,56 @@ namespace StickmanGame
             return Resources.Load<Sprite>($"Sprites/{name}_0") != null ? Frames(name) : null;
         }
 
+        static readonly Dictionary<(Sprite, int), Sprite> s_Recolored = new Dictionary<(Sprite, int), Sprite>();
+
+        /// <summary>
+        /// Перекраска кофты: пиксели бирюзового цвета (как кофта нарисована) получают выбранный цвет,
+        /// светотень сохраняется. Остальное (кожа, волосы, штаны) не меняется. Так один набор
+        /// спрайтов даёт игроков любого цвета, и художнику не нужно рисовать маски.
+        /// </summary>
+        public static Sprite Recolor(Sprite src, Color target)
+        {
+            if (src == null || target == Palette.Jackets[0])
+                return src;
+            var key = (src, target.GetHashCode());
+            if (s_Recolored.TryGetValue(key, out var done))
+                return done;
+            var tex = src.texture;
+            if (!tex.isReadable)
+                return src; // старый импорт без чтения пикселей: оставляем как есть
+            Rect r = src.textureRect;
+            int w = (int)r.width, h = (int)r.height;
+            Color[] px = tex.GetPixels((int)r.x, (int)r.y, w, h);
+            Color.RGBToHSV(Palette.Jackets[0], out float keyHue, out _, out float keyV);
+            Color.RGBToHSV(target, out float th, out float ts, out float tv);
+            for (int i = 0; i < px.Length; i++)
+            {
+                if (px[i].a < 0.01f)
+                    continue;
+                Color.RGBToHSV(px[i], out float ph, out float ps, out float pv);
+                if (ps < 0.3f || Mathf.Abs(Mathf.DeltaAngle(ph * 360f, keyHue * 360f)) > 22f)
+                    continue;
+                Color c = Color.HSVToRGB(th, ts, Mathf.Clamp01(pv / keyV * tv));
+                c.a = px[i].a;
+                px[i] = c;
+            }
+            var copy = new Texture2D(w, h, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            copy.SetPixels(px);
+            copy.Apply();
+            var sprite = Sprite.Create(copy, new Rect(0, 0, w, h),
+                new Vector2(src.pivot.x / src.rect.width, src.pivot.y / src.rect.height), src.pixelsPerUnit);
+            s_Recolored[key] = sprite;
+            return sprite;
+        }
+
+        public static Sprite[] Recolor(Sprite[] frames, Color target)
+        {
+            var result = new Sprite[frames.Length];
+            for (int i = 0; i < frames.Length; i++)
+                result[i] = Recolor(frames[i], target);
+            return result;
+        }
+
         public static SpriteRenderer Renderer(Transform parent, string name, string sprite, int order)
         {
             var go = new GameObject(name);
@@ -153,8 +217,15 @@ namespace StickmanGame
         static AudioSource s_Music;
         static string s_Track;
 
+        /// <summary>Громкость эффектов и музыки из настроек (0-1). Общая громкость идёт через AudioListener.</summary>
         public static float Volume = 0.8f;
         public static float MusicVolume = 0.32f;
+
+        public static void ApplyVolumes()
+        {
+            if (s_Music != null)
+                s_Music.volume = MusicVolume;
+        }
 
         static void Ensure()
         {

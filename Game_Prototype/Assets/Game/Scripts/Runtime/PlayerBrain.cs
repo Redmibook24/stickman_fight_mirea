@@ -207,6 +207,20 @@ namespace StickmanGame
                 }
             }
 
+            // Захват точки: соперник далеко, значит идём стоять на точке, а не гоняемся за ним.
+            var match = MatchDirector.Instance;
+            if (match != null && match.IsKoth && goal == null &&
+                (target == null || Vector2.Distance(me, target.Position) > 7f))
+            {
+                goal = match.ZoneCenter + new Vector2(Mathf.Sin(Time.time + OwnerClientId), Mathf.Cos(Time.time * 0.7f)) * 0.8f;
+                if (target != null && Sight.Clear(me, target.Position) && armedGun)
+                {
+                    SetAim(target.Position - me);
+                    TryAttack();
+                }
+                target = null;
+            }
+
             if (target != null)
             {
                 Vector2 to = target.Position - me;

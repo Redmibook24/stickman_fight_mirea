@@ -218,6 +218,29 @@ def sprites():
     d.rectangle([5, 2, 6, 9], fill=hexc("#e0283c"))
     d.rectangle([2, 5, 9, 6], fill=hexc("#e0283c"))
     save(med, "medkit")
+    # бочка в три четверти: крышка-эллипс сверху, корпус с обручами. Холст 16x24.
+    barrel = Image.new("RGBA", (16, 24), (0, 0, 0, 0))
+    d = ImageDraw.Draw(barrel)
+    d.rectangle([2, 6, 13, 22], fill=hexc("#c0392b"), outline=OUTLINE)
+    d.ellipse([2, 2, 13, 10], fill=hexc("#e05a3f"), outline=OUTLINE)
+    for y in (12, 18):
+        d.line([2, y, 13, y], fill=hexc("#7a1f16"))
+    d.rectangle([6, 13, 9, 16], fill=hexc("#ffe066"))
+    save(barrel, "barrel")
+    knife = Image.new("RGBA", (16, 8), (0, 0, 0, 0))
+    d = ImageDraw.Draw(knife)
+    d.rectangle([0, 3, 5, 5], fill=hexc("#5a3a22"), outline=OUTLINE)
+    d.polygon([(6, 2), (15, 4), (6, 5)], fill=hexc("#dfe4ee"), outline=OUTLINE)
+    save(knife, "weapon_knife")
+    # взрыв: пять кадров, огненный шар растёт и тает
+    for f in range(5):
+        ex = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+        d = ImageDraw.Draw(ex)
+        r = 5 + f * 3
+        fade = 255 - f * 45
+        d.ellipse([16 - r, 16 - r, 16 + r, 16 + r], fill=(255, 140, 40, fade))
+        d.ellipse([16 - r // 2, 16 - r // 2, 16 + r // 2, 16 + r // 2], fill=(255, 240, 150, fade))
+        save(ex, f"explosion_{f}")
     cross = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
     d = ImageDraw.Draw(cross)
     pink = hexc("#ff3d9a")

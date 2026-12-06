@@ -16,7 +16,8 @@ namespace StickmanGame
     /// Ключи для автоматических прогонов (без них открывается меню):
     ///   -single | -host | -join 127.0.0.1    сразу запустить режим
     ///   -findjoin                            найти игру в локальной сети и подключиться к первой
-    ///   -mode survival | pvp                 режим для -host (одиночная игра всегда выживание)
+    ///   -mode survival | pvp | koth          режим для -host (одиночная игра всегда выживание)
+    ///   -nick Имя -color 3                   ник и цвет кофты (номер из палитры)
     ///   -port 7777                           порт UDP
     ///   -autopilot                           играет ИИ (проверка и запись видео)
     ///   -capture папка -fps 30               сохранять каждый кадр в PNG
@@ -29,13 +30,14 @@ namespace StickmanGame
         public GameObject MatchPrefab;
         public GameObject EnemyPrefab;
         public GameObject PickupPrefab;
+        public GameObject BarrelPrefab;
         public int MaxPlayers = 4;
 
         public static GameApp Instance { get; private set; }
         public static bool IsSingleplayer { get; private set; }
         /// <summary>Режим, который хост выбрал в меню. Сервер записывает его в MatchDirector.Mode.</summary>
         public static GameMode HostMode = GameMode.Survival;
-        public static bool InputBlocked => Instance == null || Instance.m_Ui == null || Instance.m_Ui.MenuVisible || Instance.m_Ui.PauseVisible;
+        public static bool InputBlocked => Instance == null || Instance.m_Ui == null || Instance.m_Ui.MenuVisible || Instance.m_Ui.PauseVisible || Instance.m_Ui.SettingsVisible;
 
         NetworkManager m_Net;
         UnityTransport m_Transport;
@@ -54,10 +56,10 @@ namespace StickmanGame
             Instance = this;
             m_Net = GetComponent<NetworkManager>();
             m_Transport = GetComponent<UnityTransport>();
-            Application.targetFrameRate = 120;
+            Application.targetFrameRate = 120; // до чтения настроек; Settings.ApplyScreen поправит
             Application.runInBackground = true;
 
-            foreach (var prefab in new[] { MatchPrefab, EnemyPrefab, PickupPrefab })
+            foreach (var prefab in new[] { MatchPrefab, EnemyPrefab, PickupPrefab, BarrelPrefab })
                 if (prefab != null && !Registered(prefab))
                     m_Net.AddNetworkPrefab(prefab);
 
@@ -79,6 +81,7 @@ namespace StickmanGame
             m_Ui.FindClicked += FindGames;
             m_Ui.FoundClicked += g => Join($"{g.Address}:{g.Port}");
             m_Ui.ModeSelected += m => HostMode = m;
+            m_Ui.SettingsBack += Settings.Save;
         }
 
         void OnDestroy() => m_Lan.Dispose();
@@ -110,7 +113,18 @@ namespace StickmanGame
                 StartCoroutine(Capture());
             }
 
-            HostMode = Arg("-mode") == "pvp" ? GameMode.Deathmatch : GameMode.Survival;
+            HostMode = Arg("-mode") switch
+            {
+                "pvp" => GameMode.Deathmatch,
+                "koth" => GameMode.KingOfHill,
+                _ => GameMode.Survival,
+            };
+            if (Arg("-nick") != null)
+                Settings.Nick = Arg("-nick");
+            if (Arg("-color") != null)
+                Settings.Jacket = ArgInt("-color", 0);
+            Settings.Apply();
+            Settings.ApplyScreen();
             m_Ui.SetMode(HostMode);
             m_FindJoin = HasArg("-findjoin");
             if (m_FindJoin) FindGames();
@@ -301,7 +315,9 @@ namespace StickmanGame
             bool inGame = m_Net.IsListening && !m_Ui.MenuVisible;
             if (kb != null && inGame)
             {
-                if (kb.escapeKey.wasPressedThisFrame)
+                if (kb.escapeKey.wasPressedThisFrame && m_Ui.SettingsVisible)
+                    m_Ui.ShowSettings(false);
+                else if (kb.escapeKey.wasPressedThisFrame)
                 {
                     var match = MatchDirector.Instance;
                     if (match != null && match.State.Value != MatchState.Playing && !m_Ui.PauseVisible)

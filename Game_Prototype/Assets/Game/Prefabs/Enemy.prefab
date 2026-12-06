@@ -191,6 +191,7 @@ MonoBehaviour:
   MaxHp: 100
   StartWeapon: 0
   DamageTakenScale: 1
+  DamageDealtScale: 1
 --- !u!114 &5875085608030131774
 MonoBehaviour:
   m_ObjectHideFlags: 0

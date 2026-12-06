@@ -148,7 +148,7 @@ namespace StickmanGame
                     {
                         Address = address,
                         Name = parts[1],
-                        Mode = parts[2] == "1" ? GameMode.Deathmatch : GameMode.Survival,
+                        Mode = byte.TryParse(parts[2], out byte mode) && mode <= 2 ? (GameMode)mode : GameMode.Survival,
                         Players = int.TryParse(parts[3], out int p) ? p : 0,
                         Max = int.TryParse(parts[4], out int m) ? m : 4,
                         Port = ushort.TryParse(parts[5], out ushort port) ? port : (ushort)7777,

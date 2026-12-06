@@ -22,6 +22,10 @@ namespace StickmanGame
     /// Каждый сам за себя: врагов нет, игроки бьют друг друга, после смерти возрождение через
     /// несколько секунд в точке подальше от соперников. Побеждает первый, кто наберёт
     /// <see cref="KillLimit"/> убийств, или лидер по истечении <see cref="TimeLimit"/>.
+    ///
+    /// Захват точки: врагов нет, на карте светящийся круг. Пока в нём стоит ровно один игрок,
+    /// он копит очки; вдвоём точка спорная, очков никому. Каждые <see cref="ZoneMoveEvery"/> секунд
+    /// точка переезжает. Побеждает первый, кто наберёт <see cref="PointLimit"/> очков.
     /// </summary>
     public class MatchDirector : NetworkBehaviour
     {
@@ -29,9 +33,13 @@ namespace StickmanGame
         public const float TimeLimit = 300f;
         public const float RespawnDelay = 3f;
         public const float WaveBreak = 4f;
+        public const int PointLimit = 60;          // очко каждые полсекунды: 30 секунд на точке
+        public const float ZoneRadius = 2.3f;
+        public const float ZoneMoveEvery = 40f;
 
         public GameObject EnemyPrefab;
         public GameObject PickupPrefab;
+        public GameObject BarrelPrefab;
         public float ComboWindow = 3f;
         public int MedkitHeal = 50;
 
@@ -45,6 +53,9 @@ namespace StickmanGame
         public readonly NetworkVariable<int> Score = new NetworkVariable<int>(0);
         public readonly NetworkVariable<int> Combo = new NetworkVariable<int>(0);
         public readonly NetworkVariable<int> Winner = new NetworkVariable<int>(0); // номер игрока с 1, 0 нет
+        public readonly NetworkVariable<int> ZoneIndex = new NetworkVariable<int>(0);
+        public readonly NetworkVariable<int> ZoneOwner = new NetworkVariable<int>(0); // игрок с 1, 0 пусто, -1 спорная
+        public readonly NetworkVariable<float> ZoneMoveAt = new NetworkVariable<float>(-1f);
         public readonly NetworkVariable<float> StartTime = new NetworkVariable<float>(0f);
         public readonly NetworkVariable<float> EndTime = new NetworkVariable<float>(-1f);
         // Состояние объявлено последним: переменные приходят клиенту в порядке объявления,
@@ -55,9 +66,15 @@ namespace StickmanGame
         readonly List<(Vector2 pos, WeaponType type)> m_PickupSpots = new List<(Vector2, WeaponType)>();
         readonly List<Vector2> m_EnemySpots = new List<Vector2>();
         readonly List<Vector2> m_ArenaSpots = new List<Vector2>();
-        float m_ComboUntil, m_NextRefill;
+        readonly List<Vector2> m_BarrelSpots = new List<Vector2>();
+        readonly List<Vector2> m_Zones = new List<Vector2>();
+        float m_ComboUntil, m_NextRefill, m_NextBarrels, m_PointTimer;
+        ZoneView m_ZoneView;
 
-        public bool IsPvp => Mode.Value == GameMode.Deathmatch;
+        /// <summary>Игроки бьют друг друга: «каждый сам за себя» и «захват точки».</summary>
+        public bool IsPvp => Mode.Value != GameMode.Survival;
+        public bool IsKoth => Mode.Value == GameMode.KingOfHill;
+        public Vector2 ZoneCenter => m_Zones.Count > 0 ? m_Zones[Mathf.Clamp(ZoneIndex.Value, 0, m_Zones.Count - 1)] : Vector2.zero;
         public float Now => NetworkManager != null ? NetworkManager.ServerTime.TimeAsFloat : 0f;
 
         public float Elapsed
@@ -73,7 +90,13 @@ namespace StickmanGame
 
         public float ComboLeft01 => Combo.Value > 0 ? Mathf.Clamp01((m_ComboUntil - Time.time) / ComboWindow) : 0f;
 
-        public static string PlayerName(ulong clientId) => $"Игрок {clientId + 1}";
+        public static string PlayerName(ulong clientId)
+        {
+            foreach (var f in Fighter.All)
+                if (f.Team == Team.Players && f.OwnerClientId == clientId)
+                    return f.DisplayName;
+            return $"Игрок {clientId + 1}";
+        }
 
         public override void OnNetworkSpawn()
         {
@@ -94,6 +117,8 @@ namespace StickmanGame
             State.OnValueChanged -= OnStateChanged;
             if (Instance == this)
                 Instance = null;
+            if (m_ZoneView != null)
+                Destroy(m_ZoneView.gameObject);
             LevelBuilder.Clear();
             Fx.ClearDecals();
         }
@@ -110,6 +135,8 @@ namespace StickmanGame
                     case 'S': m_PickupSpots.Add((p, WeaponType.Shotgun)); break;
                     case 'h': m_PickupSpots.Add((p, WeaponType.Medkit)); break;
                     case 'm': case 'g': case 's': m_EnemySpots.Add(p); break;
+                    case 'B': m_BarrelSpots.Add(p); break;
+                    case 'Z': m_Zones.Add(p); break;
                 }
                 // В PvP возрождаемся в любом «интересном» месте карты: старты, посты врагов, оружие.
                 if ("PmgsbphS".IndexOf(c) >= 0)
@@ -135,7 +162,7 @@ namespace StickmanGame
                 Sfx.Play(iWon ? "clear" : "fail", 1f, 0f);
             }
             GameApp.Log(now == MatchState.Finished
-                ? $"матч окончен, победил игрок {Winner.Value - 1}, время {Elapsed:F1} с"
+                ? $"матч окончен ({Mode.Value}), победил игрок {Winner.Value - 1} ({PlayerName((ulong)Mathf.Max(0, Winner.Value - 1))}), время {Elapsed:F1} с"
                 : $"состояние матча: {now}, волна {Wave.Value}, очки {Score.Value}, время {Elapsed:F1} с");
         }
 
@@ -165,11 +192,17 @@ namespace StickmanGame
             EnemiesTotal.Value = 0;
             StartTime.Value = Now;
             EndTime.Value = -1f;
+            ZoneIndex.Value = 0;
+            ZoneOwner.Value = 0;
+            ZoneMoveAt.Value = IsKoth ? Now + ZoneMoveEvery : -1f;
             State.Value = MatchState.Playing;
             RefillPickups();
+            RefillBarrels();
             ResetVisualsRpc();
 
-            if (IsPvp)
+            if (IsKoth)
+                GameApp.Log($"матч «захват точки» начат, игроков {NetworkManager.ConnectedClientsList.Count}, до {PointLimit} очков");
+            else if (IsPvp)
                 GameApp.Log($"матч «каждый сам за себя» начат, игроков {NetworkManager.ConnectedClientsList.Count}, до {KillLimit} убийств");
             else
                 StartWave(1);
@@ -207,8 +240,22 @@ namespace StickmanGame
             else
             {
                 count = Mathf.Min(8 + wave * 3, 26);
+                // Бегуны с второй волны, громилы с третьей; доля обоих растёт с номером волны.
+                float runners = wave >= 2 ? Mathf.Min(0.12f + wave * 0.02f, 0.3f) : 0f;
+                float brutes = wave >= 3 ? Mathf.Min(0.06f + wave * 0.015f, 0.2f) : 0f;
                 for (int k = 0; k < count; k++)
                 {
+                    float kind = Random.value;
+                    if (kind < runners)
+                    {
+                        SpawnEnemy(EnemySpawn(), WeaponType.Knife, EnemyKind.Runner);
+                        continue;
+                    }
+                    if (kind < runners + brutes)
+                    {
+                        SpawnEnemy(EnemySpawn(), WeaponType.Bat, EnemyKind.Brute);
+                        continue;
+                    }
                     // Со временем стрелков становится больше: волна сложнее не только числом.
                     float r = Random.value;
                     float guns = Mathf.Min(0.25f + wave * 0.05f, 0.6f);
@@ -224,7 +271,10 @@ namespace StickmanGame
                     f.Revive(Layout.PlayerSpawn(i++), resetStats: false);
 
             if (wave > 1)
+            {
                 RefillPickups();
+                RefillBarrels();
+            }
             Wave.Value = wave;
             EnemiesTotal.Value = count;
             EnemiesLeft.Value = count;
@@ -286,10 +336,31 @@ namespace StickmanGame
             }
         }
 
-        void SpawnEnemy(Vector2 p, WeaponType weapon)
+        void RefillBarrels()
+        {
+            foreach (var pos in m_BarrelSpots)
+            {
+                bool taken = false;
+                foreach (var b in Barrel.All)
+                    if (b != null && Vector2.Distance(b.transform.position, pos) < 0.5f)
+                        taken = true;
+                if (taken)
+                    continue;
+                var go = Instantiate(BarrelPrefab, pos, Quaternion.identity);
+                var no = go.GetComponent<NetworkObject>();
+                no.Spawn(true);
+                m_Spawned.Add(no);
+            }
+        }
+
+        void SpawnEnemy(Vector2 p, WeaponType weapon, EnemyKind kind = EnemyKind.Regular)
         {
             var go = Instantiate(EnemyPrefab, p, Quaternion.identity);
-            go.GetComponent<Fighter>().StartWeapon = weapon;
+            var fighter = go.GetComponent<Fighter>();
+            fighter.StartWeapon = weapon;
+            fighter.Kind.Value = kind;
+            fighter.MaxHp = kind == EnemyKind.Runner ? 50 : kind == EnemyKind.Brute ? 300 : 100;
+            fighter.DamageDealtScale = kind == EnemyKind.Brute ? 1.5f : 1f;
             var no = go.GetComponent<NetworkObject>();
             no.Spawn(true);
             m_Spawned.Add(no);
@@ -368,7 +439,8 @@ namespace StickmanGame
                 EnemiesLeft.Value = Mathf.Max(0, EnemiesLeft.Value - 1);
                 Combo.Value = Time.time < m_ComboUntil ? Combo.Value + 1 : 1;
                 m_ComboUntil = Time.time + ComboWindow;
-                int points = (melee ? 150 : 100) * Combo.Value;
+                int basePoints = dead.Kind.Value == EnemyKind.Brute ? 300 : 100;
+                int points = (basePoints + (melee ? 50 : 0)) * Combo.Value;
                 Score.Value += points;
                 if (killer != null)
                     killer.Kills.Value++;
@@ -391,7 +463,7 @@ namespace StickmanGame
                 killer.Kills.Value++;
                 KillFeedRpc(dead.Position + Vector2.up * 2.3f, $"{PlayerName(killer.OwnerClientId)}  {killer.Kills.Value}");
                 GameApp.Log($"игрок {killer.OwnerClientId} убил игрока {dead.OwnerClientId}, счёт {killer.Kills.Value}");
-                if (killer.Kills.Value >= KillLimit)
+                if (!IsKoth && killer.Kills.Value >= KillLimit)
                     FinishPvp(killer);
             }
         }
@@ -427,6 +499,8 @@ namespace StickmanGame
                 UpdatePvp();
             else
                 UpdateSurvival();
+            if (IsKoth)
+                UpdateZone();
         }
 
         void UpdateSurvival()
@@ -471,14 +545,63 @@ namespace StickmanGame
                 m_NextRefill = Time.time + 10f;
                 RefillPickups();
             }
+            if (Time.time >= m_NextBarrels)
+            {
+                m_NextBarrels = Time.time + 25f;
+                RefillBarrels();
+            }
 
             if (Elapsed >= TimeLimit)
             {
                 Fighter leader = null;
                 foreach (var f in Fighter.All)
-                    if (f.Team == Team.Players && (leader == null || f.Kills.Value > leader.Kills.Value))
+                    if (f.Team == Team.Players && (leader == null || Rank(f) > Rank(leader)))
                         leader = f;
                 FinishPvp(leader);
+            }
+        }
+
+        /// <summary>Чем меряется лидер: в захвате точки очки удержания, иначе убийства.</summary>
+        int Rank(Fighter f) => IsKoth ? f.Points.Value : f.Kills.Value;
+
+        void UpdateZone()
+        {
+            if (State.Value != MatchState.Playing)
+                return;
+            if (Now >= ZoneMoveAt.Value)
+            {
+                ZoneIndex.Value = (ZoneIndex.Value + 1) % m_Zones.Count;
+                ZoneMoveAt.Value = Now + ZoneMoveEvery;
+                ZoneMovedRpc();
+                GameApp.Log($"точка переехала на позицию {ZoneIndex.Value}");
+            }
+
+            Fighter holder = null;
+            int inside = 0;
+            foreach (var f in Fighter.All)
+                if (f.Team == Team.Players && !f.IsDead && Vector2.Distance(f.Position, ZoneCenter) <= ZoneRadius)
+                {
+                    inside++;
+                    holder = f;
+                }
+            int owner = inside == 0 ? 0 : inside > 1 ? -1 : (int)holder.OwnerClientId + 1;
+            if (owner != ZoneOwner.Value)
+                ZoneOwner.Value = owner;
+            if (inside != 1)
+            {
+                m_PointTimer = 0f;
+                return;
+            }
+            m_PointTimer += Time.deltaTime;
+            while (m_PointTimer >= 0.5f)
+            {
+                m_PointTimer -= 0.5f;
+                holder.Points.Value++;
+            }
+            if (holder.Points.Value >= PointLimit)
+            {
+                GameApp.Log($"игрок {holder.OwnerClientId} удержал точку: {holder.Points.Value} очков");
+                FinishPvp(holder);
             }
         }
 
@@ -533,6 +656,25 @@ namespace StickmanGame
 
         [Rpc(SendTo.ClientsAndHost)]
         void ThrowRpc(Vector2 at) => Sfx.PlayAt("swing", at);
+
+        [Rpc(SendTo.ClientsAndHost)]
+        void ZoneMovedRpc()
+        {
+            GameUi.Instance?.Banner("ТОЧКА ПЕРЕЕХАЛА", Palette.Yellow);
+            Sfx.Play("alert", 0.8f, 0f, 0.8f);
+        }
+
+        void LateUpdate()
+        {
+            // Круг точки рисуется у каждого сам: режим и позиция приходят в NetworkVariable.
+            if (IsKoth && m_ZoneView == null && m_Zones.Count > 0)
+                m_ZoneView = new GameObject("Zone").AddComponent<ZoneView>();
+            if (m_ZoneView != null)
+            {
+                m_ZoneView.gameObject.SetActive(IsKoth);
+                m_ZoneView.Show(ZoneCenter, ZoneRadius, ZoneOwner.Value);
+            }
+        }
 
         [Rpc(SendTo.ClientsAndHost)]
         void ResetVisualsRpc()

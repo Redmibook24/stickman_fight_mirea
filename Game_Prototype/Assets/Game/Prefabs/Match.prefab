@@ -76,6 +76,7 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   EnemyPrefab: {fileID: 470071060625354851, guid: a7c733c8e20d3cd4b94cafd78668c8af, type: 3}
   PickupPrefab: {fileID: 4046714350507969255, guid: 1e34fd7e77bed9b428ecf5471e3e8008, type: 3}
+  BarrelPrefab: {fileID: 1477549611590803848, guid: 984c1448081ab6a4ebb218d550f5a30b, type: 3}
   ComboWindow: 3
   MedkitHeal: 50
 --- !u!114 &1835230305080622088

@@ -22,11 +22,15 @@ namespace StickmanGame
         public event Action FindClicked;
         public event Action<LanDiscovery.Game> FoundClicked;
         public event Action<GameMode> ModeSelected;
+        public event Action SettingsBack;
 
         Font m_Font;
         RectTransform m_Root;
-        GameObject m_Menu, m_Hud, m_Pause, m_End, m_Browser;
-        Image m_ModeSurvival, m_ModePvp;
+        GameObject m_Menu, m_Hud, m_Pause, m_End, m_Browser, m_Settings;
+        Image m_ModeSurvival, m_ModePvp, m_ModeKoth;
+        InputField m_Nick;
+        readonly List<Image> m_Swatches = new List<Image>();
+        readonly Dictionary<Fighter, Text> m_Names = new Dictionary<Fighter, Text>();
         Text m_ModeNote, m_BrowserStatus, m_HostInfo, m_Board, m_Banner;
         RectTransform m_BrowserList;
         float m_BannerUntil;
@@ -72,6 +76,7 @@ namespace StickmanGame
             BuildPause();
             BuildEnd();
             BuildBrowser();
+            BuildSettings();
             m_Crosshair = Panel(m_Root, "Crosshair", Color.clear);
             m_Crosshair.anchorMin = m_Crosshair.anchorMax = Vector2.zero;
             m_Crosshair.sizeDelta = new Vector2(40f, 40f);
@@ -89,51 +94,197 @@ namespace StickmanGame
             m_Menu = Panel(m_Root, "Menu", new Color(0.06f, 0.02f, 0.08f, 0.72f)).gameObject;
             var root = (RectTransform)m_Menu.transform;
 
-            m_Title = Label(root, "БИТВА ЖЕРДЯЕВ", 110, Palette.Pink, TextAnchor.MiddleCenter, bold: true);
-            Place(m_Title.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -130f), new Vector2(1400f, 150f));
+            m_Title = Label(root, "БИТВА ЖЕРДЯЕВ", 104, Palette.Pink, TextAnchor.MiddleCenter, bold: true);
+            Place(m_Title.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -105f), new Vector2(1400f, 140f));
             Glow(m_Title, Palette.Cyan);
-            var sub = Label(root, "сетевой экшен-шутер  ·  до 4 игроков", 32, Palette.Cyan, TextAnchor.MiddleCenter);
-            Place(sub.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -222f), new Vector2(1200f, 50f));
+            var sub = Label(root, "сетевой экшен-шутер  ·  до 4 игроков", 30, Palette.Cyan, TextAnchor.MiddleCenter);
+            Place(sub.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -190f), new Vector2(1200f, 46f));
 
             var col = Panel(root, "Buttons", Color.clear);
-            Place(col, new Vector2(0.5f, 0.5f), new Vector2(0f, -40f), new Vector2(660f, 560f));
+            Place(col, new Vector2(0.5f, 0.5f), new Vector2(0f, -30f), new Vector2(760f, 600f));
             var layout = col.gameObject.AddComponent<VerticalLayoutGroup>();
-            layout.spacing = 14f;
+            layout.spacing = 12f;
             layout.childForceExpandHeight = false;
             layout.childControlHeight = true;
             layout.childControlWidth = true;
 
-            // Выбор режима: два переключателя рядом, выбранный подсвечен.
-            var modeRow = Row(col, 76f);
-            m_ModeSurvival = MakeButton(modeRow, "ВЫЖИВАНИЕ", () => PickMode(GameMode.Survival), 32).GetComponent<Image>();
-            m_ModePvp = MakeButton(modeRow, "КАЖДЫЙ ЗА СЕБЯ", () => PickMode(GameMode.Deathmatch), 32).GetComponent<Image>();
-            m_ModeNote = Label(col, "", 26, Palette.Dim, TextAnchor.MiddleCenter);
-            m_ModeNote.gameObject.AddComponent<LayoutElement>().preferredHeight = 34f;
+            // Выбор режима: три переключателя в ряд, выбранный подсвечен.
+            var modeRow = Row(col, 66f);
+            m_ModeSurvival = MakeButton(modeRow, "ВЫЖИВАНИЕ", () => PickMode(GameMode.Survival), 26).GetComponent<Image>();
+            m_ModePvp = MakeButton(modeRow, "КАЖДЫЙ ЗА СЕБЯ", () => PickMode(GameMode.Deathmatch), 26).GetComponent<Image>();
+            m_ModeKoth = MakeButton(modeRow, "ЗАХВАТ ТОЧКИ", () => PickMode(GameMode.KingOfHill), 26).GetComponent<Image>();
+            m_ModeNote = Label(col, "", 24, Palette.Dim, TextAnchor.MiddleCenter);
+            m_ModeNote.gameObject.AddComponent<LayoutElement>().preferredHeight = 30f;
 
             MakeButton(col, "ОДИНОЧНАЯ ИГРА", () => SingleClicked?.Invoke());
             MakeButton(col, "СОЗДАТЬ ИГРУ В СЕТИ", () => HostClicked?.Invoke());
             MakeButton(col, "НАЙТИ ИГРЫ В СЕТИ", () => FindClicked?.Invoke());
-            var joinRow = Row(col, 76f);
+            var joinRow = Row(col, 66f);
             m_Address = MakeInput(joinRow, PlayerPrefs.GetString("last_address", "192.168.137.1"));
-            m_Address.GetComponent<LayoutElement>().preferredWidth = 260f;
+            m_Address.GetComponent<LayoutElement>().preferredWidth = 300f;
             var join = MakeButton(joinRow, "ПО АДРЕСУ", () =>
             {
                 PlayerPrefs.SetString("last_address", m_Address.text);
                 JoinClicked?.Invoke(m_Address.text);
             });
-            join.GetComponent<LayoutElement>().preferredWidth = 380f;
+            join.GetComponent<LayoutElement>().preferredWidth = 440f;
+            MakeButton(col, "НАСТРОЙКИ", () => ShowSettings(true));
             MakeButton(col, "ВЫХОД", () => QuitClicked?.Invoke());
+            foreach (var le in col.GetComponentsInChildren<LayoutElement>())
+                if (le.preferredHeight > 66f) le.preferredHeight = 66f;
 
-            m_Status = Label(root, "", 30, Palette.Yellow, TextAnchor.MiddleCenter);
-            Place(m_Status.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 170f), new Vector2(1600f, 44f));
-            m_Best = Label(root, "", 28, Palette.Dim, TextAnchor.MiddleCenter);
-            Place(m_Best.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 132f), new Vector2(1400f, 40f));
+            m_Status = Label(root, "", 28, Palette.Yellow, TextAnchor.MiddleCenter);
+            Place(m_Status.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 175f), new Vector2(1000f, 40f));
+            m_Best = Label(root, "", 26, Palette.Dim, TextAnchor.MiddleCenter);
+            Place(m_Best.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 140f), new Vector2(1000f, 36f));
             var help = Label(root,
-                "WASD  движение     мышь  прицел     ЛКМ  атака     ПКМ / E  взять или бросить оружие\n" +
-                "Пробел  перекат     Shift  смотреть дальше     R  заново     Esc  пауза",
-                26, Palette.Text, TextAnchor.MiddleCenter);
-            Place(help.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 62f), new Vector2(1700f, 90f));
+                "WASD  движение     мышь  прицел     ЛКМ  атака\n" +
+                "ПКМ / E  взять или бросить оружие     Пробел  перекат\n" +
+                "Shift  смотреть дальше     R  заново     Esc  пауза",
+                24, Palette.Text, TextAnchor.LowerLeft);
+            Place(help.rectTransform, new Vector2(0f, 0f), new Vector2(40f, 36f), new Vector2(900f, 100f), new Vector2(0f, 0f));
+            BuildProfile(root);
             PickMode(GameMode.Survival);
+        }
+
+        /// <summary>Справа снизу: ник и цвет кофты. Сохраняются сразу, в сети видны другим игрокам.</summary>
+        void BuildProfile(RectTransform root)
+        {
+            var box = Panel(root, "Profile", new Color(0.12f, 0.05f, 0.16f, 0.9f));
+            Place(box, new Vector2(1f, 0f), new Vector2(-40f, 36f), new Vector2(520f, 210f), new Vector2(1f, 0f));
+            var cap = Label(box, "ТВОЙ НИК И ЦВЕТ КОФТЫ", 24, Palette.Dim, TextAnchor.UpperLeft, bold: true);
+            Place(cap.rectTransform, new Vector2(0f, 1f), new Vector2(20f, -14f), new Vector2(480f, 34f), new Vector2(0f, 1f));
+            m_Nick = MakeInput(box, Settings.Nick);
+            m_Nick.characterLimit = Settings.MaxNickLength;
+            Place((RectTransform)m_Nick.transform, new Vector2(0f, 1f), new Vector2(20f, -54f), new Vector2(480f, 62f), new Vector2(0f, 1f));
+            m_Nick.onEndEdit.AddListener(v =>
+            {
+                Settings.Nick = v;
+                m_Nick.text = Settings.Nick;
+                Settings.Save();
+            });
+            var row = Panel(box, "Swatches", Color.clear);
+            Place(row, new Vector2(0f, 0f), new Vector2(20f, 18f), new Vector2(480f, 54f), new Vector2(0f, 0f));
+            var h = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+            h.spacing = 8f;
+            h.childControlWidth = true;
+            h.childControlHeight = true;
+            for (int i = 0; i < Palette.Jackets.Length; i++)
+            {
+                int index = i;
+                var sw = MakeImage(row, "Swatch", Palette.Jackets[i]);
+                sw.gameObject.AddComponent<LayoutElement>().preferredWidth = 52f;
+                var o = sw.gameObject.AddComponent<Outline>();
+                o.effectDistance = new Vector2(4f, -4f);
+                var b = sw.gameObject.AddComponent<Button>();
+                b.onClick.AddListener(() =>
+                {
+                    Settings.Jacket = index;
+                    Settings.Save();
+                    Sfx.Play("ui_click", 0.6f, 0f);
+                    UpdateSwatches();
+                });
+                m_Swatches.Add(sw);
+            }
+            UpdateSwatches();
+        }
+
+        void UpdateSwatches()
+        {
+            for (int i = 0; i < m_Swatches.Count; i++)
+                m_Swatches[i].GetComponent<Outline>().effectColor = i == Settings.Jacket ? Color.white : new Color(0f, 0f, 0f, 0.6f);
+        }
+
+        // ---------------- настройки ----------------
+
+        Text m_FullscreenValue, m_ResValue, m_VsyncValue, m_FpsValue;
+
+        void BuildSettings()
+        {
+            m_Settings = Panel(m_Root, "Settings", new Color(0.06f, 0.02f, 0.08f, 0.96f)).gameObject;
+            var root = (RectTransform)m_Settings.transform;
+            var t = Label(root, "НАСТРОЙКИ", 90, Palette.Pink, TextAnchor.MiddleCenter, bold: true);
+            Place(t.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -120f), new Vector2(1200f, 120f));
+            Glow(t, Palette.Cyan);
+
+            var col = Panel(root, "Rows", Color.clear);
+            Place(col, new Vector2(0.5f, 0.5f), new Vector2(0f, -10f), new Vector2(1100f, 640f));
+            var layout = col.gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.spacing = 10f;
+            layout.childForceExpandHeight = false;
+            layout.childControlHeight = true;
+            layout.childControlWidth = true;
+
+            SliderRow(col, "Общая громкость", Settings.Master, v => Settings.Master = v);
+            SliderRow(col, "Музыка", Settings.Music, v => Settings.Music = v);
+            SliderRow(col, "Звуки", Settings.Effects, v => { Settings.Effects = v; });
+            SliderRow(col, "Тряска экрана", Settings.Shake, v => Settings.Shake = v);
+            m_FullscreenValue = ButtonRow(col, "Полный экран", () => Settings.Fullscreen = !Settings.Fullscreen);
+            m_ResValue = ButtonRow(col, "Разрешение", () => Settings.Resolution = Settings.Next(Settings.Resolutions(), Settings.Resolution));
+            m_VsyncValue = ButtonRow(col, "Вертикальная синхронизация", () => Settings.VSync = !Settings.VSync);
+            m_FpsValue = ButtonRow(col, "Ограничение кадров", () => Settings.FpsLimit = Settings.Next(Settings.FpsOptions, Settings.FpsLimit));
+
+            var back = Panel(root, "Back", Color.clear);
+            Place(back, new Vector2(0.5f, 0f), new Vector2(0f, 90f), new Vector2(520f, 72f));
+            var bl = back.gameObject.AddComponent<HorizontalLayoutGroup>();
+            bl.childControlWidth = true;
+            bl.childControlHeight = true;
+            MakeButton(back, "НАЗАД", () => ShowSettings(false));
+            m_Settings.SetActive(false);
+            RefreshSettings();
+        }
+
+        void SliderRow(RectTransform parent, string name, float value, Action<float> onChange)
+        {
+            var row = Row(parent, 64f);
+            var label = Label(row, name, 32, Palette.Text, TextAnchor.MiddleLeft, bold: true);
+            label.gameObject.AddComponent<LayoutElement>().preferredWidth = 520f;
+            var go = DefaultControls.CreateSlider(new DefaultControls.Resources());
+            go.transform.SetParent(row, false);
+            go.AddComponent<LayoutElement>().preferredWidth = 470f;
+            var slider = go.GetComponent<Slider>();
+            foreach (var img in go.GetComponentsInChildren<Image>())
+                img.color = img.name == "Fill" ? Palette.Pink : img.name == "Handle" ? Palette.Cyan : new Color(0f, 0f, 0f, 0.6f);
+            var percent = Label(row, "", 28, Palette.Dim, TextAnchor.MiddleRight);
+            percent.gameObject.AddComponent<LayoutElement>().preferredWidth = 90f;
+            slider.minValue = 0f;
+            slider.maxValue = 1f;
+            slider.value = value;
+            percent.text = Mathf.RoundToInt(value * 100f) + "%";
+            slider.onValueChanged.AddListener(v =>
+            {
+                onChange(v);
+                percent.text = Mathf.RoundToInt(v * 100f) + "%";
+            });
+        }
+
+        Text ButtonRow(RectTransform parent, string name, Action onClick)
+        {
+            var row = Row(parent, 64f);
+            var label = Label(row, name, 32, Palette.Text, TextAnchor.MiddleLeft, bold: true);
+            label.gameObject.AddComponent<LayoutElement>().preferredWidth = 520f;
+            var b = MakeButton(row, "", () => { onClick(); RefreshSettings(); }, 30);
+            b.GetComponent<LayoutElement>().preferredWidth = 560f;
+            return b.GetComponentInChildren<Text>();
+        }
+
+        void RefreshSettings()
+        {
+            var r = Settings.Resolution;
+            m_FullscreenValue.text = Settings.Fullscreen ? "ВКЛ" : "ВЫКЛ";
+            m_ResValue.text = $"{r.x} × {r.y}";
+            m_VsyncValue.text = Settings.VSync ? "ВКЛ" : "ВЫКЛ";
+            m_FpsValue.text = Settings.VSync ? "по монитору (синхронизация)" : Settings.FpsLabel(Settings.FpsLimit);
+        }
+
+        /// <summary>Настройки поверх меню или паузы; «Назад» возвращает туда, откуда открыли.</summary>
+        public void ShowSettings(bool on)
+        {
+            m_Settings.SetActive(on);
+            if (on)
+                RefreshSettings();
+            else
+                SettingsBack?.Invoke();
         }
 
         void PickMode(GameMode mode)
@@ -148,9 +299,13 @@ namespace StickmanGame
             Color on = new Color(1f, 0.24f, 0.6f, 1f), off = new Color(0.12f, 0.05f, 0.16f, 0.95f);
             m_ModeSurvival.color = mode == GameMode.Survival ? on : off;
             m_ModePvp.color = mode == GameMode.Deathmatch ? on : off;
-            m_ModeNote.text = mode == GameMode.Survival
-                ? "бесконечные волны врагов, одному или вместе"
-                : $"игроки против игроков, до {MatchDirector.KillLimit} убийств, нужна игра в сети";
+            m_ModeKoth.color = mode == GameMode.KingOfHill ? on : off;
+            m_ModeNote.text = mode switch
+            {
+                GameMode.Survival => "бесконечные волны врагов, одному или вместе",
+                GameMode.Deathmatch => $"игроки против игроков, до {MatchDirector.KillLimit} убийств, нужна игра в сети",
+                _ => $"держи точку один, {MatchDirector.PointLimit / 2} секунд для победы, нужна игра в сети",
+            };
         }
 
         /// <summary>Список игр в локальной сети: появляется поверх меню после «Найти игры в сети».</summary>
@@ -194,7 +349,7 @@ namespace StickmanGame
             if (!m_Browser.activeSelf || m_FoundGames.Count >= 5)
                 return;
             m_FoundGames.Add(g);
-            string mode = g.Mode == GameMode.Deathmatch ? "каждый за себя" : "выживание";
+            string mode = ModeName(g.Mode);
             MakeButton(m_BrowserList, $"{g.Name}  ·  {mode}  ·  {g.Players}/{g.Max}  ·  {g.Address}", () => FoundClicked?.Invoke(g), 30);
         }
 
@@ -208,6 +363,13 @@ namespace StickmanGame
                     ? "нажми на игру, чтобы подключиться"
                     : "игр не найдено. Хост нажал «Создать игру в сети»? Вы в одной сети? Брандмауэр хоста разрешает игру?";
         }
+
+        public static string ModeName(GameMode m) => m switch
+        {
+            GameMode.Deathmatch => "каждый за себя",
+            GameMode.KingOfHill => "захват точки",
+            _ => "выживание",
+        };
 
         /// <summary>Крупная надпись по центру на пару секунд: начало и конец волны.</summary>
         public void Banner(string text, Color color)
@@ -283,7 +445,7 @@ namespace StickmanGame
             Place(t.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 230f), new Vector2(1000f, 150f));
             Glow(t, Palette.Cyan);
             var col = Panel(root, "Buttons", Color.clear);
-            Place(col, new Vector2(0.5f, 0.5f), new Vector2(0f, -40f), new Vector2(560f, 280f));
+            Place(col, new Vector2(0.5f, 0.5f), new Vector2(0f, -60f), new Vector2(560f, 370f));
             var layout = col.gameObject.AddComponent<VerticalLayoutGroup>();
             layout.spacing = 18f;
             layout.childForceExpandHeight = false;
@@ -291,6 +453,7 @@ namespace StickmanGame
             layout.childControlWidth = true;
             MakeButton(col, "ПРОДОЛЖИТЬ", () => ResumeClicked?.Invoke());
             m_RestartButton = MakeButton(col, "ЗАНОВО", () => RestartClicked?.Invoke());
+            MakeButton(col, "НАСТРОЙКИ", () => ShowSettings(true));
             MakeButton(col, "В ГЛАВНОЕ МЕНЮ", () => MenuClicked?.Invoke());
         }
 
@@ -316,6 +479,8 @@ namespace StickmanGame
             m_Pause.SetActive(false);
             m_End.SetActive(false);
             m_Browser.SetActive(false);
+            m_Settings.SetActive(false);
+            m_Nick.text = Settings.Nick;
             m_Status.text = status;
             int best = PlayerPrefs.GetInt("best_wave", 0);
             m_Best.text = best > 0 ? $"Рекорд выживания: волна {best}" : "";
@@ -338,6 +503,7 @@ namespace StickmanGame
         }
 
         public bool MenuVisible => m_Menu.activeSelf || m_Browser.activeSelf;
+        public bool SettingsVisible => m_Settings.activeSelf;
         public bool PauseVisible => m_Pause.activeSelf;
 
         void Update()
@@ -350,7 +516,7 @@ namespace StickmanGame
                 m_Title.color = Color.Lerp(Palette.Pink, Palette.Yellow, Mathf.PingPong(t * 0.6f, 1f));
             }
 
-            bool inGame = !m_Menu.activeSelf && !m_Pause.activeSelf;
+            bool inGame = !m_Menu.activeSelf && !m_Pause.activeSelf && !m_Settings.activeSelf;
             Cursor.visible = !inGame;
             m_Crosshair.gameObject.SetActive(inGame && Mouse.current != null && !PlayerBrain.Autopilot);
             if (m_Crosshair.gameObject.activeSelf)
@@ -362,6 +528,7 @@ namespace StickmanGame
             }
 
             UpdateHud();
+            UpdateNames();
             UpdatePopups();
         }
 
@@ -386,12 +553,24 @@ namespace StickmanGame
             if (pvp)
             {
                 float left = Mathf.Max(0f, MatchDirector.TimeLimit - match.Elapsed);
-                m_Enemies.text = $"ДО {MatchDirector.KillLimit} УБИЙСТВ";
-                m_Time.text = $"осталось {FormatTime(left)}";
+                if (match.IsKoth)
+                {
+                    m_Enemies.text = $"ЗАХВАТ ТОЧКИ   ДО {MatchDirector.PointLimit} ОЧКОВ";
+                    int owner = match.ZoneOwner.Value;
+                    string zone = owner == 0 ? "точка свободна" : owner == -1 ? "точка спорная"
+                        : net != null && owner == (int)net.LocalClientId + 1 ? "точку держишь ты"
+                        : "точку держит " + MatchDirector.PlayerName((ulong)(owner - 1));
+                    m_Time.text = $"{zone}   ·   переедет через {Mathf.CeilToInt(Mathf.Max(0f, match.ZoneMoveAt.Value - now))} с   ·   осталось {FormatTime(left)}";
+                }
+                else
+                {
+                    m_Enemies.text = $"ДО {MatchDirector.KillLimit} УБИЙСТВ";
+                    m_Time.text = $"осталось {FormatTime(left)}";
+                }
                 m_Score.text = "";
                 m_Combo.text = "";
                 m_ComboFill.parent.gameObject.SetActive(false);
-                m_Board.text = Scoreboard(net != null ? net.LocalClientId : 0);
+                m_Board.text = Scoreboard(net != null ? net.LocalClientId : 0, match.IsKoth);
             }
             else
             {
@@ -453,7 +632,7 @@ namespace StickmanGame
                     bool iWon = net != null && match.Winner.Value == (int)net.LocalClientId + 1;
                     m_EndTitle.text = iWon ? "ТЫ ПОБЕДИЛ" : $"ПОБЕДИЛ {MatchDirector.PlayerName((ulong)Mathf.Max(0, match.Winner.Value - 1)).ToUpperInvariant()}";
                     m_EndTitle.color = iWon ? Palette.Cyan : Palette.Pink;
-                    m_EndStats.text = Scoreboard(net != null ? net.LocalClientId : 0).Replace("\n", "      ");
+                    m_EndStats.text = Scoreboard(net != null ? net.LocalClientId : 0, match.IsKoth).Replace("\n", "      ");
                 }
                 else
                 {
@@ -466,17 +645,56 @@ namespace StickmanGame
             }
         }
 
-        /// <summary>Таблица счёта PvP: игроки по убийствам, свой отмечен.</summary>
-        static string Scoreboard(ulong me)
+        /// <summary>Таблица счёта: игроки по убийствам или по очкам точки, свой отмечен.</summary>
+        static string Scoreboard(ulong me, bool points)
         {
             var players = new List<Fighter>();
             foreach (var f in Fighter.All)
                 if (f.Team == Team.Players) players.Add(f);
-            players.Sort((a, b) => b.Kills.Value.CompareTo(a.Kills.Value));
+            int Score(Fighter f) => points ? f.Points.Value : f.Kills.Value;
+            players.Sort((a, b) => Score(b).CompareTo(Score(a)));
             var sb = new System.Text.StringBuilder();
             foreach (var f in players)
-                sb.Append($"{MatchDirector.PlayerName(f.OwnerClientId)}{(f.OwnerClientId == me ? " (ты)" : "")}   {f.Kills.Value}\n");
+                sb.Append($"{f.DisplayName}{(f.OwnerClientId == me ? " (ты)" : "")}   {Score(f)}\n");
             return sb.ToString().TrimEnd();
+        }
+
+        /// <summary>Ники над головами игроков в сетевой игре, цветом их кофты.</summary>
+        void UpdateNames()
+        {
+            var cam = Camera.main;
+            bool show = m_Hud.activeSelf && !GameApp.IsSingleplayer && cam != null;
+            foreach (var f in Fighter.All)
+            {
+                if (f.Team != Team.Players || !m_Names.ContainsKey(f) && !show)
+                    continue;
+                if (!m_Names.TryGetValue(f, out var label))
+                {
+                    label = Label(m_PopupLayer, "", 24, Color.white, TextAnchor.MiddleCenter, bold: true);
+                    label.rectTransform.anchorMin = label.rectTransform.anchorMax = Vector2.zero;
+                    label.rectTransform.sizeDelta = new Vector2(300f, 36f);
+                    Glow(label, Color.black);
+                    m_Names[f] = label;
+                }
+                label.gameObject.SetActive(show && !f.IsDead);
+                if (!label.gameObject.activeSelf)
+                    continue;
+                label.text = f.DisplayName;
+                label.color = Palette.Jacket(f.Look.Value);
+                Vector2 sp = cam.WorldToScreenPoint(f.Position + Vector2.up * 2.25f);
+                RectTransformUtility.ScreenPointToLocalPointInRectangle(m_Root, sp, null, out var local);
+                label.rectTransform.anchoredPosition = local + m_Root.rect.size * 0.5f;
+            }
+            // Ушедшие игроки: их подписи убираем.
+            var gone = new List<Fighter>();
+            foreach (var kv in m_Names)
+                if (kv.Key == null || !kv.Key.IsSpawned)
+                    gone.Add(kv.Key);
+            foreach (var f in gone)
+            {
+                if (m_Names[f] != null) Destroy(m_Names[f].gameObject);
+                m_Names.Remove(f);
+            }
         }
 
         static int CountPlayers()

@@ -6,6 +6,7 @@ namespace StickmanGame
         Bat = 1,
         Pistol = 2,
         Shotgun = 3,
+        Knife = 4,
         Medkit = 10, // не оружие, только тип подбираемого предмета
     }
 
@@ -13,6 +14,15 @@ namespace StickmanGame
     {
         Survival = 0,   // волны врагов, один игрок или кооператив
         Deathmatch = 1, // каждый сам за себя
+        KingOfHill = 2, // захват точки
+    }
+
+    /// <summary>Вид врага в выживании. Определяет скорость, здоровье, размер и оружие.</summary>
+    public enum EnemyKind : byte
+    {
+        Regular = 0,
+        Runner = 1, // бегун: быстрый, хрупкий, с ножом
+        Brute = 2,  // громила: медленный, крупный, много здоровья, с битой
     }
 
     public enum Team : byte
@@ -51,6 +61,10 @@ namespace StickmanGame
             {
                 Name = "Дробовик", Sprite = "weapon_shotgun", Damage = 35, Cooldown = 0.8f, Pellets = 6, Spread = 22f,
                 MaxAmmo = 6, BulletSpeed = 28f,
+            },
+            WeaponType.Knife => new WeaponStats
+            {
+                Name = "Нож", Sprite = "weapon_knife", Melee = true, Damage = 60, Cooldown = 0.28f, Range = 1.0f,
             },
             WeaponType.Medkit => new WeaponStats { Name = "Аптечка", Sprite = "medkit" },
             _ => new WeaponStats

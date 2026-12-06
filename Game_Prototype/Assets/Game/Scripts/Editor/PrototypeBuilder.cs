@@ -47,11 +47,19 @@ namespace StickmanGame.Editor
             pickupGo.AddComponent<Pickup>();
             var pickup = SavePrefab(pickupGo);
 
+            var barrelGo = new GameObject("Barrel");
+            barrelGo.AddComponent<NetworkObject>();
+            barrelGo.AddComponent<Rigidbody2D>().bodyType = RigidbodyType2D.Kinematic;
+            barrelGo.AddComponent<BoxCollider2D>().size = new Vector2(0.75f, 0.75f);
+            barrelGo.AddComponent<Barrel>();
+            var barrel = SavePrefab(barrelGo);
+
             var matchGo = new GameObject("Match");
             matchGo.AddComponent<NetworkObject>();
             var director = matchGo.AddComponent<MatchDirector>();
             director.EnemyPrefab = enemy;
             director.PickupPrefab = pickup;
+            director.BarrelPrefab = barrel;
             matchGo.AddComponent<BulletSystem>();
             var match = SavePrefab(matchGo);
 
@@ -84,6 +92,7 @@ namespace StickmanGame.Editor
             game.MatchPrefab = match;
             game.EnemyPrefab = enemy;
             game.PickupPrefab = pickup;
+            game.BarrelPrefab = barrel;
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
@@ -196,6 +205,9 @@ namespace StickmanGame.Editor
     /// </summary>
     public class PixelSpriteImport : AssetPostprocessor
     {
+        // Версия правил импорта: при изменении Unity переимпортирует спрайты сам.
+        public override uint GetVersion() => 2;
+
         void OnPreprocessTexture()
         {
             if (!assetPath.StartsWith("Assets/Game/Resources/Sprites"))
@@ -209,6 +221,8 @@ namespace StickmanGame.Editor
             ti.mipmapEnabled = false;
             ti.alphaIsTransparency = true;
             ti.wrapMode = TextureWrapMode.Clamp;
+            // Пиксели читаются в игре: так перекрашивается кофта игрока в выбранный цвет.
+            ti.isReadable = true;
         }
     }
 }

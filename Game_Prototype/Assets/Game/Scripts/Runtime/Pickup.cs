@@ -77,6 +77,9 @@ namespace StickmanGame
             int n = Physics2D.CircleCast(pos, 0.2f, step.normalized, filter, s_Hits, step.magnitude);
             for (int i = 0; i < n; i++)
             {
+                var barrel = s_Hits[i].collider.GetComponentInParent<Barrel>();
+                if (barrel != null && m_Velocity.magnitude > 8f)
+                    barrel.ServerDamage(ThrowDamage, m_Thrower);
                 var f = s_Hits[i].collider.GetComponentInParent<Fighter>();
                 if (f != null)
                 {

@@ -40,6 +40,19 @@ namespace StickmanGame
             m_Me.Body.mass = 3f; // игрок не должен легко расталкивать врагов
             m_Home = transform.position;
             m_IdleAim = m_Me.Aim.Value = Random.Range(0f, 360f);
+            // Бегун почти вдвое быстрее игрока и бьёт сразу; громила медленный, с долгим замахом.
+            if (m_Me.Kind.Value == EnemyKind.Runner)
+            {
+                MeleeSpeed = 8f;
+                MeleeWindup = 0.12f;
+                ViewRange = 13f;
+            }
+            else if (m_Me.Kind.Value == EnemyKind.Brute)
+            {
+                MeleeSpeed = 2.8f;
+                MeleeWindup = 0.45f;
+                m_Me.Body.mass = 10f;
+            }
         }
 
         /// <summary>Шум выстрела или удара: враг идёт проверить, даже если не видел игрока.</summary>

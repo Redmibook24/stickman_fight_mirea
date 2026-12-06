@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.Collections;
 using Unity.Netcode;
 using UnityEngine;
 
@@ -31,11 +32,33 @@ namespace StickmanGame
         /// <summary>Перекат: пока он идёт, пули проходят мимо. Пишет владелец, как и движение.</summary>
         public readonly NetworkVariable<bool> Rolling = new NetworkVariable<bool>(false,
             NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        /// <summary>Ник и цвет кофты игрока: задаются в меню и пишутся владельцем при входе.</summary>
+        public readonly NetworkVariable<FixedString32Bytes> Nick = new NetworkVariable<FixedString32Bytes>(default,
+            NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        public readonly NetworkVariable<byte> Look = new NetworkVariable<byte>(0,
+            NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        /// <summary>Вид врага; задаёт сервер до появления, клиенты получают вместе с объектом.</summary>
+        public readonly NetworkVariable<EnemyKind> Kind = new NetworkVariable<EnemyKind>(EnemyKind.Regular);
+        /// <summary>Очки удержания точки в режиме «Захват точки».</summary>
+        public readonly NetworkVariable<int> Points = new NetworkVariable<int>(0);
 
         public static readonly List<Fighter> All = new List<Fighter>();
 
         /// <summary>Множитель получаемого урона. Используется только в демо-прогоне для записи видео.</summary>
         public float DamageTakenScale = 1f;
+
+        /// <summary>Множитель урона, который наносит этот боец (громила бьёт сильнее). Только сервер.</summary>
+        public float DamageDealtScale = 1f;
+
+        /// <summary>Имя для таблиц и надписей: ник игрока или «Игрок N», если ник пустой.</summary>
+        public string DisplayName
+        {
+            get
+            {
+                string nick = Nick.Value.ToString();
+                return string.IsNullOrWhiteSpace(nick) ? $"Игрок {OwnerClientId + 1}" : nick;
+            }
+        }
 
         /// <summary>Доля урона врага по игроку: бита 40, пуля пистолета 20, дробина 14.</summary>
         public const float EnemyToPlayerDamage = 0.4f;
@@ -71,7 +94,10 @@ namespace StickmanGame
         SpriteRenderer m_BodySr, m_WeaponSr, m_FlashSr, m_ShadowSr;
         Collider2D m_Collider;
         Sprite[] m_Down, m_Up, m_Side, m_Roll;
-        Sprite m_DeadSprite;
+        Sprite[] m_BaseDown, m_BaseUp, m_BaseSide, m_BaseRoll;
+        Sprite m_DeadSprite, m_BaseDead;
+        int m_ShownLook = -1;
+        Color m_KindTint = Color.white;
         float m_RollSpin;
         int m_LastStep = -1;
 
@@ -128,12 +154,13 @@ namespace StickmanGame
         public override void OnNetworkSpawn()
         {
             All.Add(this);
-            m_Down = Art.Frames(Skin + "_down");
-            m_Up = Art.TryFrames(Skin + "_up") ?? m_Down;
-            m_Side = Art.TryFrames(Skin + "_side") ?? m_Down;
-            m_Roll = Art.TryFrames(Skin + "_roll");
-            m_DeadSprite = Art.Get(Skin + "_dead");
+            LoadSkin();
             m_LastPos = transform.position;
+            if (IsOwner && Team == Team.Players)
+            {
+                Nick.Value = new FixedString32Bytes(Settings.Nick);
+                Look.Value = (byte)Settings.Jacket;
+            }
             if (IsServer)
             {
                 Hp.Value = MaxHp;
@@ -144,6 +171,54 @@ namespace StickmanGame
         public override void OnNetworkDespawn()
         {
             All.Remove(this);
+        }
+
+        /// <summary>
+        /// Спрайты по виду бойца. Для бегуна и громилы сначала ищутся свои (runner_*, brute_*);
+        /// пока художник их не нарисовал, берётся обычный враг с подкраской и масштабом.
+        /// </summary>
+        void LoadSkin()
+        {
+            string skin = Skin;
+            float scale = 1f;
+            if (Team == Team.Enemies && Kind.Value != EnemyKind.Regular)
+            {
+                string own = Kind.Value == EnemyKind.Runner ? "runner" : "brute";
+                if (Art.TryFrames(own + "_down") != null)
+                    skin = own;
+                else
+                    m_KindTint = Kind.Value == EnemyKind.Runner ? new Color(1f, 0.62f, 0.62f) : new Color(0.62f, 0.66f, 0.8f);
+                if (Kind.Value == EnemyKind.Brute)
+                {
+                    scale = 1.35f;
+                    if (m_Collider is CircleCollider2D circle)
+                        circle.radius = 0.5f;
+                }
+            }
+            m_Visual.localScale = new Vector3(scale, scale, 1f);
+            m_BaseDown = Art.Frames(skin + "_down");
+            m_BaseUp = Art.TryFrames(skin + "_up") ?? m_BaseDown;
+            m_BaseSide = Art.TryFrames(skin + "_side") ?? m_BaseDown;
+            m_BaseRoll = Art.TryFrames(skin + "_roll");
+            m_BaseDead = Art.Get(skin + "_dead");
+            ApplyLook();
+        }
+
+        /// <summary>Перекраска кофты игрока в выбранный цвет; у врагов спрайты как есть.</summary>
+        void ApplyLook()
+        {
+            m_ShownLook = Look.Value;
+            if (Team != Team.Players)
+            {
+                m_Down = m_BaseDown; m_Up = m_BaseUp; m_Side = m_BaseSide; m_Roll = m_BaseRoll; m_DeadSprite = m_BaseDead;
+                return;
+            }
+            Color c = Palette.Jacket(Look.Value);
+            m_Down = Art.Recolor(m_BaseDown, c);
+            m_Up = Art.Recolor(m_BaseUp, c);
+            m_Side = Art.Recolor(m_BaseSide, c);
+            m_Roll = m_BaseRoll != null ? Art.Recolor(m_BaseRoll, c) : null;
+            m_DeadSprite = Art.Recolor(m_BaseDead, c);
         }
 
         // ---------------- сервер: бой ----------------
@@ -193,6 +268,12 @@ namespace StickmanGame
             int n = Physics2D.OverlapCircle(center, st.Range * 0.6f, filter, s_Hits);
             for (int i = 0; i < n; i++)
             {
+                var barrel = s_Hits[i].GetComponentInParent<Barrel>();
+                if (barrel != null)
+                {
+                    barrel.ServerDamage(st.Damage, this);
+                    continue;
+                }
                 var f = s_Hits[i].GetComponentInParent<Fighter>();
                 if (f == null || f.IsDead || !IsHostileTo(f))
                     continue;
@@ -206,7 +287,7 @@ namespace StickmanGame
                 return;
             // Враги бьют игроков слабее, чем игроки врагов: игрока убивают за 3-5 попаданий,
             // врага за 1-2. Так бой быстрый, но у новичка есть право на ошибку.
-            float scale = DamageTakenScale;
+            float scale = DamageTakenScale * (attacker != null ? attacker.DamageDealtScale : 1f);
             if (attacker != null && attacker.Team == Team.Enemies && Team == Team.Players)
                 scale *= EnemyToPlayerDamage;
             amount = Mathf.Max(1, Mathf.RoundToInt(amount * scale));
@@ -245,7 +326,10 @@ namespace StickmanGame
             RespawnAt.Value = -1f;
             GiveWeapon(StartWeapon, WeaponStats.Of(StartWeapon).MaxAmmo);
             if (resetStats)
+            {
                 Kills.Value = 0;
+                Points.Value = 0;
+            }
             m_NextAttack = 0f;
             LastAttacker = null;
             if (TryGetComponent<PlayerBrain>(out var brain))
@@ -324,6 +408,8 @@ namespace StickmanGame
         {
             if (!IsSpawned)
                 return;
+            if (Look.Value != m_ShownLook)
+                ApplyLook();
 
             if (IsDead != m_ShownDead)
             {
@@ -419,7 +505,7 @@ namespace StickmanGame
             m_FlashSr.sortingOrder = depth + 2;
 
             m_HurtTimer -= Time.deltaTime;
-            Color tint = Team == Team.Players && !IsOwner ? Palette.Player2 : Color.white;
+            Color tint = m_KindTint;
             m_BodySr.color = m_HurtTimer > 0f ? new Color(1f, 0.35f, 0.45f) : tint;
         }
     }

@@ -50,6 +50,7 @@ SFX = {
     "punch": [retro("Weapons/Melee", "sfx_wpn_punch1.wav")],
     "bat_hit": [retro("Weapons/Melee", "sfx_wpn_punch3.wav")],
     "hit_wall": [kenney("impact-sounds", f"impactPlate_light_00{i}.ogg") for i in range(5)],
+    "explosion": [retro("Explosions/Medium Length", f"sfx_exp_medium{i}.wav") for i in (2, 5)],
     # бойцы
     "hit": [retro("General Sounds/Simple Damage Sounds", "sfx_damage_hit1.wav")],
     "hurt": [retro("General Sounds/Negative Sounds", "sfx_sounds_damage1.wav")],

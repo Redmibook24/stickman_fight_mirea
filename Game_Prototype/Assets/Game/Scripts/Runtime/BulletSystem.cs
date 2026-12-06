@@ -83,6 +83,14 @@ namespace StickmanGame
                 for (int h = 0; h < n && !ended; h++)
                 {
                     var col = s_Hits[h].collider;
+                    var barrel = col.GetComponentInParent<Barrel>();
+                    if (barrel != null)
+                    {
+                        barrel.ServerDamage(b.Damage, b.Owner);
+                        EndRpc(b.Id, s_Hits[h].point, true);
+                        ended = true;
+                        continue;
+                    }
                     var f = col.GetComponentInParent<Fighter>();
                     if (f != null)
                     {
