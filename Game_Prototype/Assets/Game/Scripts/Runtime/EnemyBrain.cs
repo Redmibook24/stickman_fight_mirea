@@ -24,7 +24,7 @@ namespace StickmanGame
         Fighter m_Target;
         Vector2 m_LastSeen, m_Home;
         float m_LastSeenTime = -100f, m_Windup, m_NextRepath, m_NextIdleTurn, m_IdleAim;
-        bool m_Alerted;
+        bool m_Alerted, m_Spotted;
         readonly List<Vector2> m_Path = new List<Vector2>();
         Vector2 m_PathGoal;
 
@@ -76,6 +76,12 @@ namespace StickmanGame
             }
             if (seen != null)
             {
+                // «Заметил» звучит при первом взгляде на игрока, даже если до этого враг шёл на шум.
+                if (!m_Spotted)
+                {
+                    m_Spotted = true;
+                    AlertRpc();
+                }
                 m_Target = seen;
                 m_LastSeen = seen.Position;
                 m_LastSeenTime = Time.time;
@@ -135,6 +141,7 @@ namespace StickmanGame
             {
                 // Спокойное состояние: стоит и иногда поворачивает голову.
                 m_Alerted = false;
+                m_Spotted = false;
                 m_Windup = 0f;
                 if (Time.time >= m_NextIdleTurn)
                 {
@@ -153,6 +160,14 @@ namespace StickmanGame
             }
             float speed = gun ? GunSpeed : MeleeSpeed;
             body.linearVelocity = move * speed;
+        }
+
+        /// <summary>Враг заметил игрока: короткий звук и «!» над головой, как подсказка «тебя видят».</summary>
+        [Rpc(SendTo.ClientsAndHost)]
+        void AlertRpc()
+        {
+            Sfx.PlayAt("alert", m_Me.Position, 0.6f);
+            Fx.Popup(m_Me.Position + Vector2.up * 2.1f, "!", Palette.Yellow, big: true);
         }
 
         float Facing(Vector2 to) =>

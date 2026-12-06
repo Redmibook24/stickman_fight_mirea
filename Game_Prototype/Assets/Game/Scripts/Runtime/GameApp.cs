@@ -84,7 +84,7 @@ namespace StickmanGame
 
         void Start()
         {
-            Sfx.Music(true);
+            Sfx.Music("music_menu");
             m_Port = (ushort)ArgInt("-port", 7777);
             m_QuitAfter = ArgInt("-quitafter", -1);
             m_RoundsLeft = ArgInt("-rounds", 1);
@@ -225,10 +225,13 @@ namespace StickmanGame
             if (!string.IsNullOrEmpty(status))
                 Log("в меню: " + status);
             m_Ui.ShowMenu(status);
+            Sfx.Music("music_menu");
         }
 
         void SetPause(bool on)
         {
+            if (on != m_Ui.PauseVisible)
+                Sfx.Play(on ? "pause_in" : "pause_out", 0.7f, 0f);
             m_Ui.ShowPause(on, m_Net.IsServer);
             // Настоящая пауза только в одиночной игре: в сетевой время у всех общее.
             Time.timeScale = on && IsSingleplayer ? 0f : 1f;

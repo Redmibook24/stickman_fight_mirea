@@ -139,15 +139,22 @@ namespace StickmanGame
         public const int Flash = 50;
     }
 
-    /// <summary>Звуки: пул источников, чтобы частая стрельба не обрывала предыдущие выстрелы.</summary>
+    /// <summary>
+    /// Звуки. У события несколько вариантов (shot_pistol_0, shot_pistol_1 ...), каждый раз
+    /// играет случайный с небольшим разбросом высоты: частые звуки не сливаются в одну ноту.
+    /// Пул источников нужен, чтобы очередь выстрелов не обрывала предыдущие.
+    /// Все файлы CC0, список источников в docs/Audio_Credits.md.
+    /// </summary>
     public static class Sfx
     {
-        static readonly Dictionary<string, AudioClip> s_Clips = new Dictionary<string, AudioClip>();
+        static readonly Dictionary<string, AudioClip[]> s_Clips = new Dictionary<string, AudioClip[]>();
         static AudioSource[] s_Pool;
         static int s_Next;
         static AudioSource s_Music;
+        static string s_Track;
 
         public static float Volume = 0.8f;
+        public static float MusicVolume = 0.32f;
 
         static void Ensure()
         {
@@ -155,7 +162,7 @@ namespace StickmanGame
                 return;
             var host = new GameObject("Sfx");
             Object.DontDestroyOnLoad(host);
-            s_Pool = new AudioSource[16];
+            s_Pool = new AudioSource[24];
             for (int i = 0; i < s_Pool.Length; i++)
             {
                 s_Pool[i] = host.AddComponent<AudioSource>();
@@ -163,53 +170,67 @@ namespace StickmanGame
             }
             s_Music = host.AddComponent<AudioSource>();
             s_Music.loop = true;
-            s_Music.volume = 0.35f;
+            s_Music.volume = MusicVolume;
         }
 
-        static AudioClip Clip(string name)
+        static AudioClip[] Clips(string name)
         {
-            if (!s_Clips.TryGetValue(name, out var c))
+            if (s_Clips.TryGetValue(name, out var list))
+                return list;
+            var found = new List<AudioClip>();
+            for (int i = 0; i < 16; i++)
             {
-                c = Resources.Load<AudioClip>("Audio/" + name);
-                s_Clips[name] = c;
+                var c = Resources.Load<AudioClip>($"Audio/{name}_{i}");
+                if (c == null) break;
+                found.Add(c);
             }
-            return c;
+            if (found.Count == 0)
+            {
+                var single = Resources.Load<AudioClip>("Audio/" + name);
+                if (single != null) found.Add(single);
+                else Debug.LogWarning($"[Sfx] нет звука {name}");
+            }
+            list = found.ToArray();
+            s_Clips[name] = list;
+            return list;
         }
 
-        public static void Play(string name, float volume = 1f, float pitchJitter = 0.08f)
+        public static void Play(string name, float volume = 1f, float pitchJitter = 0.06f, float pitch = 1f)
         {
             Ensure();
-            var clip = Clip(name);
-            if (clip == null)
+            var clips = Clips(name);
+            if (clips.Length == 0)
                 return;
             var src = s_Pool[s_Next];
             s_Next = (s_Next + 1) % s_Pool.Length;
-            src.pitch = 1f + Random.Range(-pitchJitter, pitchJitter);
-            src.PlayOneShot(clip, volume * Volume);
+            src.pitch = pitch * (1f + Random.Range(-pitchJitter, pitchJitter));
+            src.PlayOneShot(clips[Random.Range(0, clips.Length)], volume * Volume);
         }
 
         /// <summary>Звук в мире: тише с расстоянием от камеры, далёкие выстрелы почти не слышны.</summary>
-        public static void PlayAt(string name, Vector2 pos, float volume = 1f)
+        public static void PlayAt(string name, Vector2 pos, float volume = 1f, float pitch = 1f)
         {
             var cam = Camera.main;
             float k = 1f;
             if (cam != null)
                 k = Mathf.Clamp01(1.2f - Vector2.Distance(cam.transform.position, pos) / 22f);
             if (k > 0.02f)
-                Play(name, volume * k);
+                Play(name, volume * k, 0.06f, pitch);
         }
 
-        public static void Music(bool on)
+        /// <summary>Фоновая музыка: music_menu в меню, music_game_N в бою. Тот же трек не перезапускается.</summary>
+        public static void Music(string track)
         {
             Ensure();
-            if (on && !s_Music.isPlaying)
-            {
-                s_Music.clip = Clip("music");
-                if (s_Music.clip != null)
-                    s_Music.Play();
-            }
-            else if (!on)
-                s_Music.Stop();
+            if (track == s_Track && s_Music.isPlaying)
+                return;
+            s_Track = track;
+            var clip = Resources.Load<AudioClip>("Audio/" + track);
+            s_Music.Stop();
+            s_Music.clip = clip;
+            s_Music.volume = MusicVolume;
+            if (clip != null)
+                s_Music.Play();
         }
     }
 }

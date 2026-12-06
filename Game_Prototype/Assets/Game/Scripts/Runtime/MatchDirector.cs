@@ -37,6 +37,7 @@ namespace StickmanGame
 
         readonly List<NetworkObject> m_Spawned = new List<NetworkObject>();
         float m_ComboUntil;
+        int m_Round;
 
         public float Elapsed
         {
@@ -72,9 +73,11 @@ namespace StickmanGame
 
         void OnStateChanged(MatchState old, MatchState now)
         {
+            if (now == MatchState.Failed)
+                Sfx.Play("fail", 1f, 0f);
             if (now == MatchState.Cleared)
             {
-                Sfx.Play("clear");
+                Sfx.Play("clear", 1f, 0f);
                 int best = PlayerPrefs.GetInt("best_score", 0);
                 if (Score.Value > best)
                 {
@@ -125,7 +128,7 @@ namespace StickmanGame
             StartTime.Value = NetworkManager.ServerTime.TimeAsFloat;
             EndTime.Value = -1f;
             State.Value = MatchState.Playing;
-            ResetVisualsRpc();
+            ResetVisualsRpc(m_Round++);
             GameApp.Log($"раунд начат: врагов {enemies}, игроков {NetworkManager.ConnectedClientsList.Count}");
         }
 
@@ -168,7 +171,7 @@ namespace StickmanGame
                     SpawnPickup(f.Position - dir * 0.3f, f.Weapon.Value, f.Ammo.Value);
                 near.NetworkObject.Despawn(true);
                 f.GiveWeapon(t, ammo);
-                PickedRpc(f.Position, WeaponStats.Of(t).Name);
+                PickedRpc(f.Position, t);
                 return;
             }
             if (f.Weapon.Value != WeaponType.Fists)
@@ -214,7 +217,7 @@ namespace StickmanGame
                 if (killer != null)
                     killer.Kills.Value++;
                 string text = Combo.Value > 1 ? $"+{points}  x{Combo.Value}" : $"+{points}";
-                ScoreRpc(dead.Position + Vector2.up * 2.3f, text);
+                ScoreRpc(dead.Position + Vector2.up * 2.3f, text, Combo.Value);
                 string who = killer != null && killer.Team == Team.Players ? $"игроком {killer.OwnerClientId}" : "без игрока";
                 GameApp.Log($"враг убит {who} ({(melee ? "ближний бой" : "пуля")}), осталось {EnemiesLeft.Value}, очки {Score.Value}");
             }
@@ -279,22 +282,29 @@ namespace StickmanGame
         }
 
         [Rpc(SendTo.ClientsAndHost)]
-        void ScoreRpc(Vector2 at, string text)
+        void ScoreRpc(Vector2 at, string text, int combo)
         {
             Fx.Popup(at, text, Palette.Pink, big: true);
+            // Каждое следующее убийство в комбо звенит на полтона выше: слышно, что серия растёт.
+            Sfx.Play("score", 0.55f, 0f, Mathf.Pow(1.0595f, Mathf.Min(combo - 1, 12)));
         }
 
         [Rpc(SendTo.ClientsAndHost)]
-        void PickedRpc(Vector2 at, string name)
+        void PickedRpc(Vector2 at, WeaponType type)
         {
-            Fx.Popup(at + Vector2.up * 2f, name, Palette.Cyan);
-            Sfx.PlayAt("pickup", at);
+            Fx.Popup(at + Vector2.up * 2f, WeaponStats.Of(type).Name, Palette.Cyan);
+            Sfx.PlayAt(WeaponStats.Of(type).Melee ? "pickup_melee" : "pickup_gun", at);
         }
 
         [Rpc(SendTo.ClientsAndHost)]
         void ThrowRpc(Vector2 at) => Sfx.PlayAt("swing", at);
 
         [Rpc(SendTo.ClientsAndHost)]
-        void ResetVisualsRpc() => Fx.ClearDecals();
+        void ResetVisualsRpc(int round)
+        {
+            Fx.ClearDecals();
+            // Треки боя чередуются по раундам, чтобы повторный заход не звучал одинаково.
+            Sfx.Music("music_game_" + round % 2);
+        }
     }
 }

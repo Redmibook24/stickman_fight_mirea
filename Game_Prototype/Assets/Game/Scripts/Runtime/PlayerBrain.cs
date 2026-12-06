@@ -151,7 +151,6 @@ namespace StickmanGame
             m_DashUntil = Time.time + DashTime;
             m_NextDash = Time.time + DashCooldown;
             m_Fighter.Rolling.Value = true;
-            Sfx.Play("swing", 0.5f, 0.2f);
         }
 
         void FixedUpdate()

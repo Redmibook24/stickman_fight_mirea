@@ -57,6 +57,18 @@ namespace StickmanGame
         Sprite[] m_Down, m_Up, m_Side, m_Roll;
         Sprite m_DeadSprite;
         float m_RollSpin;
+        int m_LastStep = -1;
+
+        void Step()
+        {
+            var cell = Layout.ToCell(Position);
+            string name = Layout.IsIndoor(cell.x, cell.y) ? "step_floor" : "step_grass";
+            // Свои шаги громче чужих: по ним игрок чувствует собственное движение.
+            if (IsOwner && Team == Team.Players)
+                Sfx.Play(name, 0.35f, 0.12f);
+            else
+                Sfx.PlayAt(name, Position, 0.18f);
+        }
         float m_AnimTime, m_FlashTimer, m_SwingTimer, m_HurtTimer, m_ShownAim;
         float m_SwingSign = 1f;
         Vector2 m_LastPos;
@@ -185,7 +197,9 @@ namespace StickmanGame
             Hp.Value = Mathf.Max(0, Hp.Value - amount);
             LastAttacker = attacker;
             bool killed = Hp.Value <= 0;
-            HitRpc(amount, dir, killed);
+            // Источник урона нужен клиентам только для звука: бита, кулак или пуля звучат по-разному.
+            WeaponType source = melee && attacker != null ? attacker.Weapon.Value : WeaponType.Pistol;
+            HitRpc(amount, dir, killed, source);
             if (killed)
                 MatchDirector.Instance?.OnDeath(this, attacker, melee, dir);
         }
@@ -224,13 +238,21 @@ namespace StickmanGame
         // ---------------- RPC: эффекты у всех ----------------
 
         [Rpc(SendTo.ClientsAndHost)]
-        void HitRpc(int amount, Vector2 dir, bool killed)
+        void HitRpc(int amount, Vector2 dir, bool killed, WeaponType source)
         {
             m_HurtTimer = 0.12f;
             Fx.Blood(Position, dir, killed ? 6 : 2);
             Fx.Popup(Position + Vector2.up * 1.9f, amount.ToString(), Team == Team.Players ? Palette.Pink : Palette.Yellow);
-            Sfx.PlayAt(killed ? "death" : "hit", Position);
             bool mine = IsOwner && Team == Team.Players;
+            // Удар слышен отдельно от реакции бойца: сначала «чем ударили», потом «кто пострадал».
+            if (source == WeaponType.Bat) Sfx.PlayAt("bat_hit", Position);
+            else if (source == WeaponType.Fists) Sfx.PlayAt("punch", Position);
+            if (killed)
+                Sfx.PlayAt(Team == Team.Players ? "player_death" : "death", Position, 0.9f);
+            else if (mine)
+                Sfx.Play("hurt");
+            else
+                Sfx.PlayAt("hit", Position, 0.8f);
             if (mine || killed)
                 Fx.Shake(mine ? 0.45f : 0.25f);
             if (killed)
@@ -241,7 +263,7 @@ namespace StickmanGame
         void HealRpc(int amount)
         {
             Fx.Popup(Position + Vector2.up * 1.9f, "+" + amount, Palette.Cyan);
-            Sfx.PlayAt("pickup", Position);
+            Sfx.PlayAt("heal", Position);
         }
 
         [Rpc(SendTo.ClientsAndHost)]
@@ -259,6 +281,14 @@ namespace StickmanGame
             Sfx.PlayAt(type == WeaponType.Shotgun ? "shot_shotgun" : "shot_pistol", Position, 0.8f);
             if (IsOwner && Team == Team.Players)
                 Fx.Shake(type == WeaponType.Shotgun ? 0.35f : 0.15f);
+            StartCoroutine(ShellClink());
+        }
+
+        /// <summary>Гильза падает на пол через долю секунды после выстрела, как в жанре.</summary>
+        System.Collections.IEnumerator ShellClink()
+        {
+            yield return new WaitForSeconds(Random.Range(0.22f, 0.35f));
+            Sfx.PlayAt("shell", Position, 0.35f);
         }
 
         [Rpc(SendTo.ClientsAndHost)]
@@ -314,6 +344,8 @@ namespace StickmanGame
             }
             else if (rolling)
             {
+                if (m_RollSpin == 0f)
+                    Sfx.PlayAt("roll", pos, 0.8f);
                 m_RollSpin += Time.deltaTime;
                 if (m_Roll != null)
                 {
@@ -338,6 +370,11 @@ namespace StickmanGame
                     m_AnimTime = 0f;
                 int frame = speed > 0.4f ? Mathf.FloorToInt(m_AnimTime * 10f) % set.Length : 0;
                 m_BodySr.sprite = set[frame];
+                // Шаг звучит дважды за цикл анимации, на кадрах, где нога касается пола.
+                int beat = speed > 0.4f ? Mathf.FloorToInt(m_AnimTime * 10f) / 2 : -1;
+                if (beat != m_LastStep && beat >= 0)
+                    Step();
+                m_LastStep = beat;
                 m_BodySr.flipX = set == m_Side && left;
             }
 

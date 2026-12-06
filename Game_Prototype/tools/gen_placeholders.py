@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Генератор заглушек для прототипа: пиксельные спрайты и звуки.
+Генератор заглушек для прототипа: пиксельные спрайты. Звуки берутся из CC0-наборов, см. tools/import_audio.py.
 
 Имена файлов совпадают с теми, что рисует художник (docs/Sprites.md). Готовый рисунок
 просто кладётся поверх заглушки с тем же именем, код ничего менять не нужно.
@@ -10,15 +10,12 @@
 import math
 import os
 import random
-import struct
 import sys
-import wave
 
 from PIL import Image, ImageDraw
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "Assets", "Game", "Resources")
 SPR = os.path.join(ROOT, "Sprites")
-AUD = os.path.join(ROOT, "Audio")
 FORCE = "--force" in sys.argv
 
 
@@ -230,89 +227,6 @@ def sprites():
     save(cross, "crosshair")
 
 
-# ---------------- звук ----------------
-RATE = 22050
-
-
-def write_wav(name, samples):
-    path = os.path.join(AUD, name + ".wav")
-    if os.path.exists(path) and not FORCE:
-        return
-    with wave.open(path, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(RATE)
-        w.writeframes(b"".join(struct.pack("<h", int(max(-1, min(1, s)) * 32000)) for s in samples))
-
-
-def noise_burst(dur, decay, lowpass=0.5, seed=1):
-    rnd = random.Random(seed)
-    out, prev = [], 0.0
-    n = int(RATE * dur)
-    for i in range(n):
-        v = rnd.uniform(-1, 1)
-        prev = prev + lowpass * (v - prev)
-        out.append(prev * math.exp(-i / (RATE * decay)))
-    return out
-
-
-def tone(freq0, freq1, dur, decay, shape="sin"):
-    out, ph = [], 0.0
-    n = int(RATE * dur)
-    for i in range(n):
-        f = freq0 + (freq1 - freq0) * i / n
-        ph += 2 * math.pi * f / RATE
-        v = math.sin(ph) if shape == "sin" else (1.0 if math.sin(ph) > 0 else -1.0) * 0.6
-        out.append(v * math.exp(-i / (RATE * decay)))
-    return out
-
-
-def mix(*parts):
-    n = max(len(p) for p in parts)
-    return [sum(p[i] if i < len(p) else 0 for p in parts) for i in range(n)]
-
-
-def music():
-    """Короткий синтвейв-луп 8 тактов: бас, бочка, хэт. Только для атмосферы прототипа."""
-    bpm, bars = 112, 8
-    beat = 60 / bpm
-    n = int(RATE * beat * 4 * bars)
-    out = [0.0] * n
-    roots = [55.0, 55.0, 65.41, 49.0, 55.0, 55.0, 73.42, 61.74]
-    for bar in range(bars):
-        for step in range(8):
-            t0 = int(RATE * (bar * 4 + step * 0.5) * beat)
-            f = roots[bar] * (2 if step % 4 == 3 else 1)
-            for i, v in enumerate(tone(f, f, beat * 0.45, 0.12, "sq")):
-                if t0 + i < n:
-                    out[t0 + i] += v * 0.22
-        for b in range(4):
-            t0 = int(RATE * (bar * 4 + b) * beat)
-            for i, v in enumerate(tone(120, 40, 0.18, 0.06)):
-                if t0 + i < n:
-                    out[t0 + i] += v * 0.5
-            th = t0 + int(RATE * beat * 0.5)
-            for i, v in enumerate(noise_burst(0.05, 0.012, 0.9, seed=b)):
-                if th + i < n:
-                    out[th + i] += v * 0.12
-    return out
-
-
-def sounds():
-    os.makedirs(AUD, exist_ok=True)
-    write_wav("shot_pistol", mix(noise_burst(0.25, 0.05, 0.6), tone(180, 60, 0.15, 0.04)))
-    write_wav("shot_shotgun", mix(noise_burst(0.45, 0.1, 0.4, 2), tone(120, 40, 0.3, 0.08)))
-    write_wav("swing", noise_burst(0.18, 0.08, 0.15, 3))
-    write_wav("hit", mix(noise_burst(0.15, 0.04, 0.3, 4), tone(220, 90, 0.12, 0.03)))
-    write_wav("hit_wall", noise_burst(0.08, 0.02, 0.8, 5))
-    write_wav("death", mix(noise_burst(0.4, 0.12, 0.2, 6), tone(300, 60, 0.4, 0.15)))
-    write_wav("pickup", tone(660, 990, 0.12, 0.08))
-    write_wav("empty", tone(1200, 1200, 0.03, 0.01, "sq"))
-    write_wav("clear", mix(tone(440, 440, 0.6, 0.3), tone(554, 554, 0.6, 0.3), tone(659, 659, 0.8, 0.4)))
-    write_wav("music", music())
-
-
 if __name__ == "__main__":
     sprites()
-    sounds()
-    print("ok:", SPR, AUD)
+    print("ok:", SPR)

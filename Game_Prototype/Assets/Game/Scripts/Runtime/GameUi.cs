@@ -439,7 +439,13 @@ namespace StickmanGame
             colors.pressedColor = Palette.Cyan;
             colors.selectedColor = Color.white;
             b.colors = colors;
-            b.onClick.AddListener(() => { Sfx.Play("pickup", 0.5f); onClick(); });
+            bool back = text == "В ГЛАВНОЕ МЕНЮ" || text == "ВЫХОД";
+            b.onClick.AddListener(() => { Sfx.Play(back ? "ui_back" : "ui_click", 0.6f, 0f); onClick(); });
+            // Звук наведения: меню отзывается, ещё до нажатия.
+            var trigger = img.gameObject.AddComponent<EventTrigger>();
+            var enter = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
+            enter.callback.AddListener(_ => Sfx.Play("ui_hover", 0.35f, 0f));
+            trigger.triggers.Add(enter);
             var label = Label(img.transform, text, 38, Palette.Text, TextAnchor.MiddleCenter, bold: true);
             Stretch(label.rectTransform);
             return b;

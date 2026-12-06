@@ -1,6 +1,6 @@
-﻿[Game 14:50:13] подключение к 127.0.0.1:7790
-[Game 14:50:14] уровень построен: 48x30 клеток
-[Game 14:50:14] подключено к серверу
-[Game 14:50:27] состояние раунда: Cleared, очки 8300, время 20,3 с
-[Game 14:50:31] в меню: [Disconnect Event][Client-1][TransportClientId-4294967296][ClosedByRemote] Connection was closed by remote endpoint.
-[Game 14:50:31] автоматический выход, итог: Cleared, очки 8300, убито 13 из 13
+﻿[Game 18:14:44] подключение к 127.0.0.1:7790
+[Game 18:14:44] уровень построен: 48x30 клеток
+[Game 18:14:44] подключено к серверу
+[Game 18:14:59] состояние раунда: Cleared, очки 9800, время 22,7 с
+[Game 18:15:03] автоматический выход, итог: Cleared, очки 9800, убито 13 из 13
+[Game 18:15:03] в меню: [Disconnect Event][Client-1][TransportClientId-4294967296][TransportShutdown] NetworkConnectionManager was shutdown. The transport was shutdown.
