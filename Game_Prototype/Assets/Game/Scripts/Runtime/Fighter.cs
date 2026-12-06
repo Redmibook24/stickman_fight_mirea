@@ -258,10 +258,10 @@ namespace StickmanGame
             int n = Physics2D.OverlapCircle(center, st.Range * 0.6f, filter, s_Hits);
             for (int i = 0; i < n; i++)
             {
-                var barrel = s_Hits[i].GetComponentInParent<Barrel>();
-                if (barrel != null)
+                var breakable = s_Hits[i].GetComponentInParent<IBreakable>();
+                if (breakable != null)
                 {
-                    barrel.ServerDamage(st.Damage, this);
+                    breakable.ServerDamage(st.Damage, this);
                     continue;
                 }
                 var f = s_Hits[i].GetComponentInParent<Fighter>();
@@ -477,7 +477,8 @@ namespace StickmanGame
             }
 
             // Оружие у руки, поворачивается к прицелу. Влево отражаем по вертикали, иначе оно
-            // окажется вверх ногами. Целясь вверх, персонаж держит оружие за собой.
+            // окажется вверх ногами. Оружие всегда рисуется перед персонажем: так в любую
+            // сторону видно, куда целятся и игрок, и враги.
             bool showWeapon = !IsDead && !rolling && m_WeaponSr.sprite != null;
             m_WeaponSr.enabled = showWeapon;
             float swing = 0f;
@@ -490,7 +491,7 @@ namespace StickmanGame
             m_WeaponPivot.localRotation = Quaternion.Euler(0f, 0f, aim + swing);
             m_WeaponPivot.localPosition = new Vector3(left ? -0.15f : 0.15f, HandHeight, 0f);
             m_WeaponSr.flipY = left;
-            m_WeaponSr.sortingOrder = aim > 20f && aim < 160f ? depth - 1 : depth + 1;
+            m_WeaponSr.sortingOrder = depth + 1;
 
             m_FlashTimer -= Time.deltaTime;
             m_FlashSr.enabled = m_FlashTimer > 0f && showWeapon;

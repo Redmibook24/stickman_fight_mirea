@@ -54,12 +54,20 @@ namespace StickmanGame.Editor
             barrelGo.AddComponent<Barrel>();
             var barrel = SavePrefab(barrelGo);
 
+            var crateGo = new GameObject("Crate");
+            crateGo.AddComponent<NetworkObject>();
+            crateGo.AddComponent<Rigidbody2D>().bodyType = RigidbodyType2D.Kinematic;
+            crateGo.AddComponent<BoxCollider2D>().size = new Vector2(0.9f, 0.9f);
+            crateGo.AddComponent<Crate>();
+            var crate = SavePrefab(crateGo);
+
             var matchGo = new GameObject("Match");
             matchGo.AddComponent<NetworkObject>();
             var director = matchGo.AddComponent<MatchDirector>();
             director.EnemyPrefab = enemy;
             director.PickupPrefab = pickup;
             director.BarrelPrefab = barrel;
+            director.CratePrefab = crate;
             matchGo.AddComponent<BulletSystem>();
             var match = SavePrefab(matchGo);
 
@@ -93,12 +101,15 @@ namespace StickmanGame.Editor
             game.EnemyPrefab = enemy;
             game.PickupPrefab = pickup;
             game.BarrelPrefab = barrel;
+            game.CratePrefab = crate;
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
 
             PlayerSettings.productName = "StickmanFight";
-            PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+            // Как обычная игра: на весь экран в разрешении рабочего стола (настраивается в меню).
+            PlayerSettings.fullScreenMode = FullScreenMode.FullScreenWindow;
+            PlayerSettings.defaultIsNativeResolution = true;
             PlayerSettings.defaultScreenWidth = 1280;
             PlayerSettings.defaultScreenHeight = 720;
             PlayerSettings.resizableWindow = true;

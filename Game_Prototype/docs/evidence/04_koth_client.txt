@@ -1,8 +1,8 @@
-﻿[Game 19:28:00] поиск игр в локальной сети
-[Game 19:28:00] найдена игра ARTEM (172.29.160.1:7790), режим KingOfHill, игроков 1/4
-[Game 19:28:00] подключение к 172.29.160.1:7790
-[Game 19:28:00] уровень построен: 48x30 клеток
-[Game 19:28:00] подключено к серверу
-[Game 19:28:53] матч окончен (KingOfHill), победил игрок 0 (Жердяй52), время 59,0 с
-[Game 19:28:57] в меню: [Disconnect Event][Client-1][TransportClientId-4294967296][ClosedByRemote] Connection was closed by remote endpoint.
-[Game 19:28:57] автоматический выход, итог: Finished, режим KingOfHill, волна 0, очки 0, убийств у меня 2
+﻿[Game 19:57:37] поиск игр в локальной сети
+[Game 19:57:38] найдена игра ARTEM (172.29.160.1:7790), режим KingOfHill, игроков 1/4
+[Game 19:57:38] подключение к 172.29.160.1:7790
+[Game 19:57:38] уровень построен: 48x30 клеток
+[Game 19:57:38] подключено к серверу
+[Game 19:58:55] матч окончен (KingOfHill), победил игрок 0 (Жердяй52), время 83,6 с
+[Game 19:58:59] автоматический выход, итог: Finished, режим KingOfHill, волна 0, очки 0, убийств у меня 4
+[Game 19:58:59] в меню: [Disconnect Event][Client-1][TransportClientId-4294967296][TransportShutdown] NetworkConnectionManager was shutdown. The transport was shutdown.

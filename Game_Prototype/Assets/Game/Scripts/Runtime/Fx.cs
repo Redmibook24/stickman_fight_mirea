@@ -63,6 +63,20 @@ namespace StickmanGame
         public static void Popup(Vector2 at, string text, Color color, bool big = false) =>
             GameUi.Instance?.Popup(at, text, color, big);
 
+        /// <summary>Обломки: несколько кусков спрайта разлетаются и тают. Только картинка.</summary>
+        public static void Debris(Vector2 at, Sprite sprite)
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                var sr = Art.Renderer(Root, "Debris", null, Layers.Flash + 3000);
+                sr.sprite = sprite;
+                sr.transform.SetPositionAndRotation(at + Vector2.up * 0.3f, Quaternion.Euler(0f, 0f, Random.Range(0f, 360f)));
+                sr.transform.localScale = new Vector3(0.35f, 0.35f, 1f);
+                s_Runner.Fly(sr, Random.insideUnitCircle.normalized * Random.Range(2f, 5f), 0.45f);
+            }
+            Shake(0.2f);
+        }
+
         public static void Shake(float amount) => GameCamera.AddTrauma(amount * Settings.Shake);
 
         /// <summary>
@@ -126,6 +140,26 @@ namespace StickmanGame
         }
 
         readonly List<Fading> m_Fading = new List<Fading>();
+
+        /// <summary>Кусок летит, крутится и тает.</summary>
+        public void Fly(SpriteRenderer sr, Vector2 velocity, float seconds) => StartCoroutine(FlyRoutine(sr, velocity, seconds));
+
+        IEnumerator FlyRoutine(SpriteRenderer sr, Vector2 velocity, float seconds)
+        {
+            float t = 0f;
+            while (t < seconds && sr != null)
+            {
+                t += Time.deltaTime;
+                sr.transform.position += (Vector3)(velocity * Time.deltaTime);
+                sr.transform.Rotate(0f, 0f, 720f * Time.deltaTime);
+                velocity *= 0.9f;
+                var c = sr.color;
+                c.a = 1f - t / seconds;
+                sr.color = c;
+                yield return null;
+            }
+            if (sr != null) Destroy(sr.gameObject);
+        }
 
         /// <summary>Проиграть кадры один раз и убрать спрайт.</summary>
         public void Animate(SpriteRenderer sr, Sprite[] frames, float frameTime) => StartCoroutine(Play(sr, frames, frameTime));

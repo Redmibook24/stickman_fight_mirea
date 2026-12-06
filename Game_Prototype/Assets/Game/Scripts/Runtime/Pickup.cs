@@ -10,7 +10,8 @@ namespace StickmanGame
     /// </summary>
     public class Pickup : NetworkBehaviour
     {
-        public const int ThrowDamage = 40;
+        public const int ThrowDamage = 55;
+        public const float ThrowSpeed = 24f;
 
         public readonly NetworkVariable<WeaponType> Type = new NetworkVariable<WeaponType>(WeaponType.Pistol);
         public readonly NetworkVariable<int> Ammo = new NetworkVariable<int>(0);
@@ -77,9 +78,9 @@ namespace StickmanGame
             int n = Physics2D.CircleCast(pos, 0.2f, step.normalized, filter, s_Hits, step.magnitude);
             for (int i = 0; i < n; i++)
             {
-                var barrel = s_Hits[i].collider.GetComponentInParent<Barrel>();
-                if (barrel != null && m_Velocity.magnitude > 8f)
-                    barrel.ServerDamage(ThrowDamage, m_Thrower);
+                var breakable = s_Hits[i].collider.GetComponentInParent<IBreakable>();
+                if (breakable != null && m_Velocity.magnitude > 8f)
+                    breakable.ServerDamage(ThrowDamage, m_Thrower);
                 var f = s_Hits[i].collider.GetComponentInParent<Fighter>();
                 if (f != null)
                 {
@@ -98,7 +99,8 @@ namespace StickmanGame
                 return;
             }
             transform.position = pos + step;
-            m_Velocity *= Mathf.Exp(-2.5f * dt);
+            // Брошенное оружие почти не тормозит первые метры: долетает до врага, а не падает под ноги.
+            m_Velocity *= Mathf.Exp(-1.2f * dt);
             if (m_Velocity.magnitude < 1.5f)
                 Flying.Value = false;
         }
@@ -115,13 +117,18 @@ namespace StickmanGame
             }
             if (Flying.Value)
             {
+                // В полёте оружие на высоте руки и поверх всего: видно, как оно летит во врага.
                 m_Spin += Time.deltaTime * 900f;
                 m_Sr.transform.localRotation = Quaternion.Euler(0f, 0f, m_Spin);
                 m_Sr.transform.localScale = Vector3.one;
+                m_Sr.transform.localPosition = new Vector3(0f, Fighter.HandHeight, 0f);
+                m_Sr.sortingOrder = Layers.Depth(transform.position.y) + 3;
             }
             else
             {
                 // Лёгкая пульсация: видно, что предмет можно взять.
+                m_Sr.transform.localPosition = Vector3.zero;
+                m_Sr.sortingOrder = Layers.Pickup;
                 float s = 1f + Mathf.Sin(Time.time * 5f) * 0.08f;
                 m_Sr.transform.localScale = new Vector3(s, s, 1f);
                 m_Sr.color = IsUseful ? Color.white : new Color(0.6f, 0.6f, 0.6f);

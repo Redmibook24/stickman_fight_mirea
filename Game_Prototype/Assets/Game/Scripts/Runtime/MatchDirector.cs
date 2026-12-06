@@ -40,6 +40,7 @@ namespace StickmanGame
         public GameObject EnemyPrefab;
         public GameObject PickupPrefab;
         public GameObject BarrelPrefab;
+        public GameObject CratePrefab;
         public float ComboWindow = 3f;
         public int MedkitHeal = 50;
 
@@ -67,6 +68,7 @@ namespace StickmanGame
         readonly List<Vector2> m_EnemySpots = new List<Vector2>();
         readonly List<Vector2> m_ArenaSpots = new List<Vector2>();
         readonly List<Vector2> m_BarrelSpots = new List<Vector2>();
+        readonly List<Vector2> m_CrateSpots = new List<Vector2>();
         readonly List<Vector2> m_Zones = new List<Vector2>();
         float m_ComboUntil, m_NextRefill, m_NextBarrels, m_PointTimer;
         ZoneView m_ZoneView;
@@ -136,6 +138,7 @@ namespace StickmanGame
                     case 'h': m_PickupSpots.Add((p, WeaponType.Medkit)); break;
                     case 'm': case 'g': case 's': m_EnemySpots.Add(p); break;
                     case 'B': m_BarrelSpots.Add(p); break;
+                    case 'C': m_CrateSpots.Add(p); break;
                     case 'Z': m_Zones.Add(p); break;
                 }
                 // В PvP возрождаемся в любом «интересном» месте карты: старты, посты врагов, оружие.
@@ -336,21 +339,43 @@ namespace StickmanGame
             }
         }
 
+        /// <summary>Бочки и ящики возвращаются на свои места, если их там нет (и никто там не стоит).</summary>
         void RefillBarrels()
         {
-            foreach (var pos in m_BarrelSpots)
+            Refill(m_BarrelSpots, BarrelPrefab, Barrel.All.ConvertAll(b => (Component)b));
+            Refill(m_CrateSpots, CratePrefab, Crate.All.ConvertAll(c => (Component)c));
+        }
+
+        void Refill(List<Vector2> spots, GameObject prefab, List<Component> existing)
+        {
+            foreach (var pos in spots)
             {
                 bool taken = false;
-                foreach (var b in Barrel.All)
-                    if (b != null && Vector2.Distance(b.transform.position, pos) < 0.5f)
+                foreach (var e in existing)
+                    if (e != null && Vector2.Distance(e.transform.position, pos) < 0.5f)
+                        taken = true;
+                // Ящик не возникает прямо в бойце: иначе тот застрянет внутри.
+                foreach (var f in Fighter.All)
+                    if (!f.IsDead && Vector2.Distance(f.Position, pos) < 1f)
                         taken = true;
                 if (taken)
                     continue;
-                var go = Instantiate(BarrelPrefab, pos, Quaternion.identity);
+                var go = Instantiate(prefab, pos, Quaternion.identity);
                 var no = go.GetComponent<NetworkObject>();
                 no.Spawn(true);
                 m_Spawned.Add(no);
             }
+        }
+
+        /// <summary>Сломанный ящик иногда что-то роняет: пистолет, дробовик или аптечку.</summary>
+        public void OnCrateBroken(Crate crate)
+        {
+            if (!IsServer || Random.value > Crate.DropChance)
+                return;
+            WeaponType[] loot = { WeaponType.Pistol, WeaponType.Shotgun, WeaponType.Medkit };
+            WeaponType t = loot[Random.Range(0, loot.Length)];
+            SpawnPickup(crate.transform.position, t, WeaponStats.Of(t).MaxAmmo);
+            GameApp.Log($"из ящика выпало: {WeaponStats.Of(t).Name}");
         }
 
         void SpawnEnemy(Vector2 p, WeaponType weapon, EnemyKind kind = EnemyKind.Regular)
@@ -401,13 +426,19 @@ namespace StickmanGame
                 PickedRpc(f.Position, t);
                 return;
             }
-            if (f.Weapon.Value != WeaponType.Fists)
-            {
-                var thrown = SpawnPickup(f.Position + dir * 0.6f, f.Weapon.Value, f.Ammo.Value);
-                thrown.ServerLaunch(dir * 17f, f);
-                f.GiveWeapon(WeaponType.Fists, 0);
-                ThrowRpc(f.Position);
-            }
+            ServerThrow(f, dir);
+        }
+
+        /// <summary>Бросок оружия в направлении прицела: летит быстро и бьёт первого врага на пути.</summary>
+        public void ServerThrow(Fighter f, Vector2 dir)
+        {
+            if (!IsServer || f.IsDead || State.Value != MatchState.Playing || f.Weapon.Value == WeaponType.Fists)
+                return;
+            dir = dir.sqrMagnitude > 0.001f ? dir.normalized : Vector2.right;
+            var thrown = SpawnPickup(f.Position + dir * 0.6f, f.Weapon.Value, f.Ammo.Value);
+            thrown.ServerLaunch(dir * Pickup.ThrowSpeed, f);
+            f.GiveWeapon(WeaponType.Fists, 0);
+            ThrowRpc(f.Position);
         }
 
         public void Noise(Vector2 at, float radius, Fighter source)

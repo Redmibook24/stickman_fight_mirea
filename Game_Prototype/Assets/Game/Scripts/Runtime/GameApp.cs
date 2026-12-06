@@ -31,6 +31,7 @@ namespace StickmanGame
         public GameObject EnemyPrefab;
         public GameObject PickupPrefab;
         public GameObject BarrelPrefab;
+        public GameObject CratePrefab;
         public int MaxPlayers = 4;
 
         public static GameApp Instance { get; private set; }
@@ -59,7 +60,7 @@ namespace StickmanGame
             Application.targetFrameRate = 120; // до чтения настроек; Settings.ApplyScreen поправит
             Application.runInBackground = true;
 
-            foreach (var prefab in new[] { MatchPrefab, EnemyPrefab, PickupPrefab, BarrelPrefab })
+            foreach (var prefab in new[] { MatchPrefab, EnemyPrefab, PickupPrefab, BarrelPrefab, CratePrefab })
                 if (prefab != null && !Registered(prefab))
                     m_Net.AddNetworkPrefab(prefab);
 
