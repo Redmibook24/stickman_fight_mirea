@@ -218,7 +218,7 @@ namespace StickmanGame
                 Play(name, volume * k, 0.06f, pitch);
         }
 
-        /// <summary>Фоновая музыка: music_menu в меню, music_game_N в бою. Тот же трек не перезапускается.</summary>
+        /// <summary>Фоновая музыка: music_menu в меню, music_game в бою. Тот же трек не перезапускается.</summary>
         public static void Music(string track)
         {
             Ensure();

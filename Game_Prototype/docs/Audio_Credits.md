@@ -10,12 +10,12 @@
 
 | Набор | Автор | Лицензия | Где взят | Что из него в игре |
 |---|---|---|---|---|
-| Impact Sounds | Kenney | CC0 | https://kenney.nl/assets/impact-sounds | удары кулаком и битой, гильзы, пули в стену, шаги по траве и полу |
-| RPG Audio | Kenney | CC0 | https://kenney.nl/assets/rpg-audio | перекат, подбор биты |
+| Impact Sounds | Kenney | CC0 | https://kenney.nl/assets/impact-sounds | гильзы, пули в стену, шаги по траве и полу |
+| RPG Audio | Kenney | CC0 | https://kenney.nl/assets/rpg-audio | перекат, подбор оружия, пустой магазин |
 | Digital Audio | Kenney | CC0 | https://kenney.nl/assets/digital-audio | враг заметил игрока |
-| Interface Sounds | Kenney | CC0 | https://kenney.nl/assets/interface-sounds | «назад» в меню |
-| The Essential Retro Video Game Sound Effects Collection [512 sounds] | Juhani Junkala (SubspaceAudio) | CC0 | https://opengameart.org/content/512-sound-effects-8-bit-style | выстрелы пистолета и дробовика, пустой магазин, взмах, попадания, урон игрока, крики при смерти, подбор пистолета, аптечка, очки, итог раунда, меню, пауза |
-| 5 Chiptunes (Action) | Juhani Junkala (SubspaceAudio) | CC0 | https://opengameart.org/content/5-chiptunes-action | музыка меню (Title Screen) и боя (Level 1, Level 2) |
+| Interface Sounds | Kenney | CC0 | https://kenney.nl/assets/interface-sounds | наведение на кнопку, «назад» в меню |
+| The Essential Retro Video Game Sound Effects Collection [512 sounds] | Juhani Junkala (SubspaceAudio) | CC0 | https://opengameart.org/content/512-sound-effects-8-bit-style | выстрелы пистолета и дробовика, взмах, удары кулаком и битой, попадания, урон игрока, смерть врага и игрока, аптечка, очки, итог раунда, нажатие в меню, пауза |
+| 5 Chiptunes (Action) | Juhani Junkala (SubspaceAudio) | CC0 | https://opengameart.org/content/5-chiptunes-action | музыка меню (Title Screen) и боя (Level 1) |
 
 ## Как устроено в игре
 
@@ -43,4 +43,4 @@
 | `clear`, `fail` | уровень зачищен, все игроки погибли |
 | `ui_hover`, `ui_click`, `ui_back` | наведение и нажатие кнопок меню, выход в меню |
 | `pause_in`, `pause_out` | пауза и выход из неё |
-| `music_menu`, `music_game_0`, `music_game_1` | музыка меню и боя (треки боя чередуются по раундам) |
+| `music_menu`, `music_game` | музыка меню (Title Screen) и боя (Level 1) |

@@ -38,44 +38,45 @@ def chip(name):
     return os.path.join(CHIP, f"Juhani Junkala [Retro Game Music Pack] {name}.wav")
 
 
+# Выбор команды по странице прослушивания (06.12.2026). Для шагов, гильз и попаданий в стену
+# оставлены пять вариаций того же звука: они звучат часто, и одинаковый повтор режет слух.
 SFX = {
     # оружие
-    "shot_pistol": [retro("Weapons/Single Shot Sounds", f"sfx_weapon_singleshot{i}.wav") for i in (10, 13, 17, 21)],
-    "shot_shotgun": [retro("Weapons/Shotgun", f"sfx_weapon_shotgun{i}.wav") for i in (1, 3)],
-    "shell": [kenney("impact-sounds", f"impactMetal_light_00{i}.ogg") for i in range(5)],
-    "empty": [retro("Weapons/Out of Ammo", f"sfx_wpn_noammo{i}.wav") for i in (1, 2, 3)],
-    "swing": [retro("Weapons/Melee", f"sfx_wpn_sword{i}.wav") for i in (1, 2, 3)],
-    "punch": [kenney("impact-sounds", f"impactPunch_medium_00{i}.ogg") for i in range(5)],
-    "bat_hit": [kenney("impact-sounds", f"impactPunch_heavy_00{i}.ogg") for i in range(5)],
+    "shot_pistol": [retro("Weapons/Single Shot Sounds", "sfx_weapon_singleshot21.wav")],
+    "shot_shotgun": [retro("Weapons/Shotgun", "sfx_weapon_shotgun3.wav")],
+    "shell": [kenney("impact-sounds", f"impactTin_medium_00{i}.ogg") for i in range(5)],
+    "empty": [kenney("rpg-audio", "metalClick.ogg")],
+    "swing": [retro("Weapons/Melee", "sfx_wpn_sword3.wav")],
+    "punch": [retro("Weapons/Melee", "sfx_wpn_punch1.wav")],
+    "bat_hit": [retro("Weapons/Melee", "sfx_wpn_punch3.wav")],
     "hit_wall": [kenney("impact-sounds", f"impactPlate_light_00{i}.ogg") for i in range(5)],
     # бойцы
-    "hit": [retro("General Sounds/Simple Damage Sounds", f"sfx_damage_hit{i}.wav") for i in (1, 3, 7, 10)],
-    "hurt": [retro("General Sounds/Negative Sounds", f"sfx_sounds_damage{i}.wav") for i in (1, 2, 3)],
-    "death": [retro("Death Screams/Human", f"sfx_deathscream_human{i}.wav") for i in (4, 6, 8, 9, 11)],
-    "player_death": [retro("Death Screams/Human", "sfx_deathscream_human13.wav")],
+    "hit": [retro("General Sounds/Simple Damage Sounds", "sfx_damage_hit1.wav")],
+    "hurt": [retro("General Sounds/Negative Sounds", "sfx_sounds_damage1.wav")],
+    "death": [retro("Death Screams/Human", "sfx_deathscream_human4.wav")],
+    "player_death": [retro("General Sounds/Negative Sounds", "sfx_sounds_negative1.wav")],
     "alert": [kenney("digital-audio", "highUp.ogg")],
     "step_grass": [kenney("impact-sounds", f"footstep_grass_00{i}.ogg") for i in range(5)],
-    "step_floor": [kenney("impact-sounds", f"footstep_wood_00{i}.ogg") for i in range(5)],
-    "roll": [kenney("rpg-audio", f"cloth{i}.ogg") for i in range(1, 5)],
+    "step_floor": [kenney("impact-sounds", f"footstep_concrete_00{i}.ogg") for i in range(5)],
+    "roll": [kenney("rpg-audio", "cloth1.ogg")],
     # предметы и очки
-    "pickup_gun": [retro("Weapons/Out of Ammo", "sfx_wpn_reload.wav")],
-    "pickup_melee": [kenney("rpg-audio", f"drawKnife{i}.ogg") for i in range(1, 4)],
+    "pickup_gun": [kenney("rpg-audio", "metalLatch.ogg")],
+    "pickup_melee": [kenney("rpg-audio", "drawKnife2.ogg")],
     "heal": [retro("General Sounds/Positive Sounds", "sfx_sounds_powerup2.wav")],
-    "score": [retro("General Sounds/Coins", f"sfx_coin_double{i}.wav") for i in (1, 2, 3)],
-    "clear": [retro("General Sounds/Fanfares", "sfx_sounds_fanfare1.wav")],
+    "score": [retro("General Sounds/Coins", "sfx_coin_double1.wav")],
+    "clear": [retro("General Sounds/Fanfares", "sfx_sounds_fanfare3.wav")],
     "fail": [retro("General Sounds/Negative Sounds", "sfx_sounds_negative2.wav")],
     # интерфейс
-    "ui_hover": [retro("General Sounds/Menu Sounds", "sfx_menu_move1.wav")],
+    "ui_hover": [kenney("interface-sounds", "tick_001.ogg")],
     "ui_click": [retro("General Sounds/Menu Sounds", "sfx_menu_select2.wav")],
     "ui_back": [kenney("interface-sounds", "back_001.ogg")],
-    "pause_in": [retro("General Sounds/Pause Sounds", "sfx_sounds_pause3_in.wav")],
-    "pause_out": [retro("General Sounds/Pause Sounds", "sfx_sounds_pause3_out.wav")],
+    "pause_in": [retro("General Sounds/Pause Sounds", "sfx_sounds_pause5_in.wav")],
+    "pause_out": [retro("General Sounds/Pause Sounds", "sfx_sounds_pause5_out.wav")],
 }
 
 MUSIC = {
     "music_menu": chip("Title Screen"),
-    "music_game_0": chip("Level 1"),
-    "music_game_1": chip("Level 2"),
+    "music_game": chip("Level 1"),
 }
 
 

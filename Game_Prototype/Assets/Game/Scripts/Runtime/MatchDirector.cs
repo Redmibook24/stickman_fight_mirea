@@ -303,8 +303,7 @@ namespace StickmanGame
         void ResetVisualsRpc(int round)
         {
             Fx.ClearDecals();
-            // Треки боя чередуются по раундам, чтобы повторный заход не звучал одинаково.
-            Sfx.Music("music_game_" + round % 2);
+            Sfx.Music("music_game");
         }
     }
 }
