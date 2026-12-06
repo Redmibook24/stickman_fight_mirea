@@ -15,6 +15,8 @@ namespace StickmanGame
     ///
     /// Ключи для автоматических прогонов (без них открывается меню):
     ///   -single | -host | -join 127.0.0.1    сразу запустить режим
+    ///   -findjoin                            найти игру в локальной сети и подключиться к первой
+    ///   -mode survival | pvp                 режим для -host (одиночная игра всегда выживание)
     ///   -port 7777                           порт UDP
     ///   -autopilot                           играет ИИ (проверка и запись видео)
     ///   -capture папка -fps 30               сохранять каждый кадр в PNG
@@ -31,6 +33,8 @@ namespace StickmanGame
 
         public static GameApp Instance { get; private set; }
         public static bool IsSingleplayer { get; private set; }
+        /// <summary>Режим, который хост выбрал в меню. Сервер записывает его в MatchDirector.Mode.</summary>
+        public static GameMode HostMode = GameMode.Survival;
         public static bool InputBlocked => Instance == null || Instance.m_Ui == null || Instance.m_Ui.MenuVisible || Instance.m_Ui.PauseVisible;
 
         NetworkManager m_Net;
@@ -41,6 +45,9 @@ namespace StickmanGame
         string m_CaptureDir;
         int m_CaptureFrame;
         int m_RoundsLeft = 1;
+        readonly LanDiscovery m_Lan = new LanDiscovery();
+        float m_NextInfo;
+        bool m_FindJoin;
 
         void Awake()
         {
@@ -69,7 +76,12 @@ namespace StickmanGame
             m_Ui.ResumeClicked += () => SetPause(false);
             m_Ui.RestartClicked += () => { SetPause(false); Restart(); };
             m_Ui.MenuClicked += () => BackToMenu("");
+            m_Ui.FindClicked += FindGames;
+            m_Ui.FoundClicked += g => Join($"{g.Address}:{g.Port}");
+            m_Ui.ModeSelected += m => HostMode = m;
         }
+
+        void OnDestroy() => m_Lan.Dispose();
 
         bool Registered(GameObject prefab)
         {
@@ -98,6 +110,11 @@ namespace StickmanGame
                 StartCoroutine(Capture());
             }
 
+            HostMode = Arg("-mode") == "pvp" ? GameMode.Deathmatch : GameMode.Survival;
+            m_Ui.SetMode(HostMode);
+            m_FindJoin = HasArg("-findjoin");
+            if (m_FindJoin) FindGames();
+
             if (HasArg("-single")) StartSingle();
             else if (HasArg("-host")) StartHostGame();
             else if (Arg("-join") != null) Join(Arg("-join"));
@@ -108,6 +125,8 @@ namespace StickmanGame
         void StartSingle()
         {
             IsSingleplayer = true;
+            // Одному играть в «каждый сам за себя» не с кем: одиночная игра всегда выживание.
+            HostMode = GameMode.Survival;
             m_Transport.SetConnectionData("127.0.0.1", m_Port, "127.0.0.1");
             if (!m_Net.StartHost())
             {
@@ -127,7 +146,9 @@ namespace StickmanGame
                 BackToMenu($"не удалось создать сервер: порт {m_Port} занят");
                 return;
             }
-            Log($"сервер создан, порт {m_Port}/udp, ждём игроков (до {MaxPlayers})");
+            Log($"сервер создан, режим {HostMode}, порт {m_Port}/udp, ждём игроков (до {MaxPlayers})");
+            Log("адреса в локальной сети: " + string.Join(", ", LanDiscovery.LocalAddresses()));
+            m_Lan.StartAdvertising(LanInfo());
             m_Ui.ShowGame();
         }
 
@@ -211,6 +232,21 @@ namespace StickmanGame
             BackToMenu(reason);
         }
 
+        /// <summary>Строка, которую хост отдаёт на запрос поиска: имя|режим|игроков|мест|порт.</summary>
+        string LanInfo()
+        {
+            int players = m_Net.IsListening ? m_Net.ConnectedClientsIds.Count : 1;
+            string name = Environment.MachineName.Replace("|", " ");
+            return $"{name}|{(int)HostMode}|{players}|{MaxPlayers}|{m_Port}";
+        }
+
+        void FindGames()
+        {
+            m_Ui.ShowBrowser();
+            m_Lan.Search();
+            Log("поиск игр в локальной сети");
+        }
+
         void Restart()
         {
             MatchDirector.Instance?.RequestRestartRpc();
@@ -218,6 +254,7 @@ namespace StickmanGame
 
         void BackToMenu(string status)
         {
+            m_Lan.StopAdvertising();
             if (m_Net.IsListening)
                 m_Net.Shutdown();
             Time.timeScale = 1f;
@@ -239,6 +276,27 @@ namespace StickmanGame
 
         void Update()
         {
+            // Число игроков в ответе на поиск обновляем раз в секунду: ответы шлёт фоновый поток.
+            if (m_Net.IsServer && !IsSingleplayer && Time.unscaledTime >= m_NextInfo)
+            {
+                m_NextInfo = Time.unscaledTime + 1f;
+                m_Lan.UpdateInfo(LanInfo());
+            }
+            while (m_Lan.Drain(out var game))
+            {
+                Log($"найдена игра {game.Name} ({game.Address}:{game.Port}), режим {game.Mode}, игроков {game.Players}/{game.Max}");
+                m_Ui.AddFound(game);
+                if (m_FindJoin && !m_Net.IsListening)
+                {
+                    m_FindJoin = false;
+                    Join($"{game.Address}:{game.Port}");
+                }
+            }
+            m_Ui.SetSearching(m_Lan.Searching);
+            // -findjoin: хост мог ещё не запуститься, ищем снова, пока не найдём.
+            if (m_FindJoin && !m_Lan.Searching && !m_Net.IsListening)
+                m_Lan.Search();
+
             var kb = Keyboard.current;
             bool inGame = m_Net.IsListening && !m_Ui.MenuVisible;
             if (kb != null && inGame)
@@ -274,7 +332,9 @@ namespace StickmanGame
             }
             if (m_QuitAfter > 0f && (timeout || ended))
             {
-                Log($"автоматический выход, итог: {(m != null ? m.State.Value.ToString() : "нет раунда")}, очки {(m != null ? m.Score.Value : 0)}, убито {(m != null ? m.EnemiesTotal.Value - m.EnemiesLeft.Value : 0)} из {(m != null ? m.EnemiesTotal.Value : 0)}");
+                string mine = PlayerBrain.Local != null ? $", убийств у меня {PlayerBrain.Local.Fighter.Kills.Value}" : "";
+                Log(m == null ? "автоматический выход, матча нет"
+                    : $"автоматический выход, итог: {m.State.Value}, режим {m.Mode.Value}, волна {m.Wave.Value}, очки {m.Score.Value}{mine}");
                 m_QuitAfter = -1f;
                 if (m_Net.IsListening)
                     m_Net.Shutdown();

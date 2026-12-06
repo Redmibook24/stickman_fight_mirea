@@ -9,6 +9,12 @@ namespace StickmanGame
         Medkit = 10, // не оружие, только тип подбираемого предмета
     }
 
+    public enum GameMode : byte
+    {
+        Survival = 0,   // волны врагов, один игрок или кооператив
+        Deathmatch = 1, // каждый сам за себя
+    }
+
     public enum Team : byte
     {
         Players = 0,

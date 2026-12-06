@@ -80,7 +80,7 @@ namespace StickmanGame
                 var f = s_Hits[i].collider.GetComponentInParent<Fighter>();
                 if (f != null)
                 {
-                    if (f == m_Thrower || f.IsDead || (m_Thrower != null && f.Team == m_Thrower.Team))
+                    if (f == m_Thrower || f.IsDead || (m_Thrower != null && !m_Thrower.IsHostileTo(f)))
                         continue;
                     // Урон только от настоящего броска, а не от оружия, выпавшего из рук убитого.
                     if (m_Velocity.magnitude > 8f)

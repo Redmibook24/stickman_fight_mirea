@@ -87,7 +87,8 @@ namespace StickmanGame
                     if (f != null)
                     {
                         // Перекатывающийся боец неуязвим для пуль: пуля летит дальше.
-                        if (f == b.Owner || f.IsDead || f.Team == b.Team || f.Rolling.Value)
+                        bool hostile = b.Owner != null ? b.Owner.IsHostileTo(f) : f.Team != b.Team;
+                        if (!hostile || f.IsDead || f.Rolling.Value)
                             continue;
                         f.ApplyDamage(b.Damage, step / len, b.Owner, melee: false);
                         EndRpc(b.Id, s_Hits[h].point, false);

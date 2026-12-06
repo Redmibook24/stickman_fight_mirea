@@ -185,7 +185,7 @@ namespace StickmanGame
             float best = float.MaxValue;
             foreach (var f in Fighter.All)
             {
-                if (f.Team != Team.Enemies || f.IsDead)
+                if (f.IsDead || !m_Fighter.IsHostileTo(f))
                     continue;
                 float d = Vector2.Distance(me, f.Position) + (Sight.Clear(me, f.Position) ? 0f : 8f);
                 if (d < best) { best = d; target = f; }

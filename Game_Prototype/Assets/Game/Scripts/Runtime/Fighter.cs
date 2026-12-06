@@ -24,6 +24,8 @@ namespace StickmanGame
         public readonly NetworkVariable<WeaponType> Weapon = new NetworkVariable<WeaponType>(WeaponType.Fists);
         public readonly NetworkVariable<int> Ammo = new NetworkVariable<int>(0);
         public readonly NetworkVariable<int> Kills = new NetworkVariable<int>(0);
+        /// <summary>PvP: серверное время возрождения после смерти, -1 нет.</summary>
+        public readonly NetworkVariable<float> RespawnAt = new NetworkVariable<float>(-1f);
         public readonly NetworkVariable<float> Aim = new NetworkVariable<float>(0f,
             NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         /// <summary>Перекат: пока он идёт, пули проходят мимо. Пишет владелец, как и движение.</summary>
@@ -39,6 +41,20 @@ namespace StickmanGame
         public const float EnemyToPlayerDamage = 0.4f;
 
         public bool IsDead => Hp.Value <= 0;
+
+        /// <summary>
+        /// Можно ли бить этого бойца. Враги и игроки враждуют всегда, игроки между собой
+        /// только в режиме «каждый сам за себя»: в кооперативе огня по своим нет.
+        /// </summary>
+        public bool IsHostileTo(Fighter other)
+        {
+            if (other == null || other == this)
+                return false;
+            if (other.Team != Team)
+                return true;
+            var match = MatchDirector.Instance;
+            return Team == Team.Players && match != null && match.IsPvp;
+        }
         public Vector2 Position => transform.position;
         public Rigidbody2D Body { get; private set; }
         public Vector2 AimDir => new Vector2(Mathf.Cos(Aim.Value * Mathf.Deg2Rad), Mathf.Sin(Aim.Value * Mathf.Deg2Rad));
@@ -178,7 +194,7 @@ namespace StickmanGame
             for (int i = 0; i < n; i++)
             {
                 var f = s_Hits[i].GetComponentInParent<Fighter>();
-                if (f == null || f == this || f.IsDead || f.Team == Team)
+                if (f == null || f.IsDead || !IsHostileTo(f))
                     continue;
                 f.ApplyDamage(st.Damage, dir, this, melee: true);
             }
@@ -220,13 +236,16 @@ namespace StickmanGame
             Ammo.Value = ammo;
         }
 
-        public void Revive(Vector2 at)
+        /// <summary>Возрождение. resetStats: новый матч (обнулить счёт), иначе возврат в текущий.</summary>
+        public void Revive(Vector2 at, bool resetStats)
         {
             if (!IsServer)
                 return;
             Hp.Value = MaxHp;
+            RespawnAt.Value = -1f;
             GiveWeapon(StartWeapon, WeaponStats.Of(StartWeapon).MaxAmmo);
-            Kills.Value = 0;
+            if (resetStats)
+                Kills.Value = 0;
             m_NextAttack = 0f;
             LastAttacker = null;
             if (TryGetComponent<PlayerBrain>(out var brain))

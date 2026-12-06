@@ -7,17 +7,29 @@ namespace StickmanGame
     public enum MatchState : byte
     {
         Playing,
-        Cleared,
-        Failed,
+        Failed,     // выживание: погибли все игроки
+        Finished,   // PvP: есть победитель
     }
 
     /// <summary>
-    /// Правила раунда (роль GameMode). Сервер расставляет врагов и предметы по карте, считает убийства,
-    /// очки и комбо, решает, когда уровень зачищен или провален. Клиенты читают состояние
-    /// из NetworkVariable и строят у себя геометрию уровня.
+    /// Правила матча (роль GameMode). Работает на сервере, клиенты читают состояние из NetworkVariable
+    /// и сами строят геометрию уровня.
+    ///
+    /// Выживание: волны врагов без конца. Первая волна стоит по карте, следующие появляются
+    /// подальше от игроков, каждая больше прошлой. Между волнами пауза, погибшие в кооперативе
+    /// возвращаются, оружие и аптечки раскладываются заново. Конец, когда погибли все.
+    ///
+    /// Каждый сам за себя: врагов нет, игроки бьют друг друга, после смерти возрождение через
+    /// несколько секунд в точке подальше от соперников. Побеждает первый, кто наберёт
+    /// <see cref="KillLimit"/> убийств, или лидер по истечении <see cref="TimeLimit"/>.
     /// </summary>
     public class MatchDirector : NetworkBehaviour
     {
+        public const int KillLimit = 10;
+        public const float TimeLimit = 300f;
+        public const float RespawnDelay = 3f;
+        public const float WaveBreak = 4f;
+
         public GameObject EnemyPrefab;
         public GameObject PickupPrefab;
         public float ComboWindow = 3f;
@@ -25,19 +37,28 @@ namespace StickmanGame
 
         public static MatchDirector Instance { get; private set; }
 
+        public readonly NetworkVariable<GameMode> Mode = new NetworkVariable<GameMode>(GameMode.Survival);
+        public readonly NetworkVariable<int> Wave = new NetworkVariable<int>(0);
+        public readonly NetworkVariable<float> NextWaveAt = new NetworkVariable<float>(-1f);
         public readonly NetworkVariable<int> EnemiesLeft = new NetworkVariable<int>(0);
         public readonly NetworkVariable<int> EnemiesTotal = new NetworkVariable<int>(0);
         public readonly NetworkVariable<int> Score = new NetworkVariable<int>(0);
         public readonly NetworkVariable<int> Combo = new NetworkVariable<int>(0);
+        public readonly NetworkVariable<int> Winner = new NetworkVariable<int>(0); // номер игрока с 1, 0 нет
         public readonly NetworkVariable<float> StartTime = new NetworkVariable<float>(0f);
         public readonly NetworkVariable<float> EndTime = new NetworkVariable<float>(-1f);
         // Состояние объявлено последним: переменные приходят клиенту в порядке объявления,
-        // и к моменту «уровень зачищен» у клиента уже итоговые очки и время.
+        // и к моменту конца матча у клиента уже итоговые очки, волна и победитель.
         public readonly NetworkVariable<MatchState> State = new NetworkVariable<MatchState>(MatchState.Playing);
 
         readonly List<NetworkObject> m_Spawned = new List<NetworkObject>();
-        float m_ComboUntil;
-        int m_Round;
+        readonly List<(Vector2 pos, WeaponType type)> m_PickupSpots = new List<(Vector2, WeaponType)>();
+        readonly List<Vector2> m_EnemySpots = new List<Vector2>();
+        readonly List<Vector2> m_ArenaSpots = new List<Vector2>();
+        float m_ComboUntil, m_NextRefill;
+
+        public bool IsPvp => Mode.Value == GameMode.Deathmatch;
+        public float Now => NetworkManager != null ? NetworkManager.ServerTime.TimeAsFloat : 0f;
 
         public float Elapsed
         {
@@ -45,20 +66,26 @@ namespace StickmanGame
             {
                 if (NetworkManager == null)
                     return 0f;
-                float end = EndTime.Value >= 0f ? EndTime.Value : NetworkManager.ServerTime.TimeAsFloat;
+                float end = EndTime.Value >= 0f ? EndTime.Value : Now;
                 return Mathf.Max(0f, end - StartTime.Value);
             }
         }
 
         public float ComboLeft01 => Combo.Value > 0 ? Mathf.Clamp01((m_ComboUntil - Time.time) / ComboWindow) : 0f;
 
+        public static string PlayerName(ulong clientId) => $"Игрок {clientId + 1}";
+
         public override void OnNetworkSpawn()
         {
             Instance = this;
             LevelBuilder.Build();
             State.OnValueChanged += OnStateChanged;
+            CollectSpots();
             if (IsServer)
+            {
+                Mode.Value = GameApp.HostMode;
                 StartRound();
+            }
             GameApp.Log($"уровень построен: {Layout.Width}x{Layout.Height} клеток");
         }
 
@@ -71,24 +98,48 @@ namespace StickmanGame
             Fx.ClearDecals();
         }
 
+        void CollectSpots()
+        {
+            foreach (var (x, y, c) in Layout.Cells())
+            {
+                Vector2 p = Layout.ToWorld(x, y);
+                switch (c)
+                {
+                    case 'b': m_PickupSpots.Add((p, WeaponType.Bat)); break;
+                    case 'p': m_PickupSpots.Add((p, WeaponType.Pistol)); break;
+                    case 'S': m_PickupSpots.Add((p, WeaponType.Shotgun)); break;
+                    case 'h': m_PickupSpots.Add((p, WeaponType.Medkit)); break;
+                    case 'm': case 'g': case 's': m_EnemySpots.Add(p); break;
+                }
+                // В PvP возрождаемся в любом «интересном» месте карты: старты, посты врагов, оружие.
+                if ("PmgsbphS".IndexOf(c) >= 0)
+                    m_ArenaSpots.Add(p);
+            }
+        }
+
         void OnStateChanged(MatchState old, MatchState now)
         {
             if (now == MatchState.Failed)
-                Sfx.Play("fail", 1f, 0f);
-            if (now == MatchState.Cleared)
             {
-                Sfx.Play("clear", 1f, 0f);
-                int best = PlayerPrefs.GetInt("best_score", 0);
-                if (Score.Value > best)
+                Sfx.Play("fail", 1f, 0f);
+                int best = PlayerPrefs.GetInt("best_wave", 0);
+                if (Wave.Value > best)
                 {
-                    PlayerPrefs.SetInt("best_score", Score.Value);
+                    PlayerPrefs.SetInt("best_wave", Wave.Value);
                     PlayerPrefs.Save();
                 }
             }
-            GameApp.Log($"состояние раунда: {now}, очки {Score.Value}, время {Elapsed:F1} с");
+            if (now == MatchState.Finished)
+            {
+                bool iWon = NetworkManager != null && Winner.Value == (int)NetworkManager.LocalClientId + 1;
+                Sfx.Play(iWon ? "clear" : "fail", 1f, 0f);
+            }
+            GameApp.Log(now == MatchState.Finished
+                ? $"матч окончен, победил игрок {Winner.Value - 1}, время {Elapsed:F1} с"
+                : $"состояние матча: {now}, волна {Wave.Value}, очки {Score.Value}, время {Elapsed:F1} с");
         }
 
-        // ---------------- сервер ----------------
+        // ---------------- сервер: начало матча и волны ----------------
 
         public void StartRound()
         {
@@ -100,36 +151,139 @@ namespace StickmanGame
             m_Spawned.Clear();
             BulletSystem.Instance?.ClearAll();
 
-            int enemies = 0;
-            foreach (var (x, y, c) in Layout.Cells())
-            {
-                Vector2 p = Layout.ToWorld(x, y);
-                switch (c)
-                {
-                    case 'm': SpawnEnemy(p, WeaponType.Bat); enemies++; break;
-                    case 'g': SpawnEnemy(p, WeaponType.Pistol); enemies++; break;
-                    case 's': SpawnEnemy(p, WeaponType.Shotgun); enemies++; break;
-                    case 'b': SpawnPickup(p, WeaponType.Bat, 0); break;
-                    case 'p': SpawnPickup(p, WeaponType.Pistol, WeaponStats.Of(WeaponType.Pistol).MaxAmmo); break;
-                    case 'S': SpawnPickup(p, WeaponType.Shotgun, WeaponStats.Of(WeaponType.Shotgun).MaxAmmo); break;
-                    case 'h': SpawnPickup(p, WeaponType.Medkit, 0); break;
-                }
-            }
-
             int i = 0;
             foreach (var client in NetworkManager.ConnectedClientsList)
                 if (client.PlayerObject != null && client.PlayerObject.TryGetComponent<Fighter>(out var f))
-                    f.Revive(Layout.PlayerSpawn(i++));
+                    f.Revive(IsPvp ? ArenaSpawn(f) : Layout.PlayerSpawn(i++), resetStats: true);
 
-            EnemiesTotal.Value = enemies;
-            EnemiesLeft.Value = enemies;
             Score.Value = 0;
             Combo.Value = 0;
-            StartTime.Value = NetworkManager.ServerTime.TimeAsFloat;
+            Winner.Value = 0;
+            Wave.Value = 0;
+            NextWaveAt.Value = -1f;
+            EnemiesLeft.Value = 0;
+            EnemiesTotal.Value = 0;
+            StartTime.Value = Now;
             EndTime.Value = -1f;
             State.Value = MatchState.Playing;
-            ResetVisualsRpc(m_Round++);
-            GameApp.Log($"раунд начат: врагов {enemies}, игроков {NetworkManager.ConnectedClientsList.Count}");
+            RefillPickups();
+            ResetVisualsRpc();
+
+            if (IsPvp)
+                GameApp.Log($"матч «каждый сам за себя» начат, игроков {NetworkManager.ConnectedClientsList.Count}, до {KillLimit} убийств");
+            else
+                StartWave(1);
+        }
+
+        void StartWave(int wave)
+        {
+            // Трупы прошлой волны убираем: на карте не копятся сотни мёртвых сетевых объектов.
+            for (int k = m_Spawned.Count - 1; k >= 0; k--)
+            {
+                var no = m_Spawned[k];
+                if (no == null || !no.IsSpawned)
+                {
+                    m_Spawned.RemoveAt(k);
+                    continue;
+                }
+                if (no.TryGetComponent<Fighter>(out var dead) && dead.IsDead)
+                {
+                    no.Despawn(true);
+                    m_Spawned.RemoveAt(k);
+                }
+            }
+
+            int count = 0;
+            if (wave == 1)
+            {
+                foreach (var (x, y, c) in Layout.Cells())
+                {
+                    Vector2 p = Layout.ToWorld(x, y);
+                    if (c == 'm') { SpawnEnemy(p, WeaponType.Bat); count++; }
+                    if (c == 'g') { SpawnEnemy(p, WeaponType.Pistol); count++; }
+                    if (c == 's') { SpawnEnemy(p, WeaponType.Shotgun); count++; }
+                }
+            }
+            else
+            {
+                count = Mathf.Min(8 + wave * 3, 26);
+                for (int k = 0; k < count; k++)
+                {
+                    // Со временем стрелков становится больше: волна сложнее не только числом.
+                    float r = Random.value;
+                    float guns = Mathf.Min(0.25f + wave * 0.05f, 0.6f);
+                    WeaponType w = r < 1f - guns ? WeaponType.Bat : (r < 1f - guns * 0.3f ? WeaponType.Pistol : WeaponType.Shotgun);
+                    SpawnEnemy(EnemySpawn(), w);
+                }
+            }
+
+            // Погибшие в кооперативе возвращаются к новой волне.
+            int i = 0;
+            foreach (var f in Fighter.All)
+                if (f.Team == Team.Players && f.IsDead)
+                    f.Revive(Layout.PlayerSpawn(i++), resetStats: false);
+
+            if (wave > 1)
+                RefillPickups();
+            Wave.Value = wave;
+            EnemiesTotal.Value = count;
+            EnemiesLeft.Value = count;
+            NextWaveAt.Value = -1f;
+            WaveRpc(wave, false);
+            GameApp.Log($"волна {wave} началась: врагов {count}");
+        }
+
+        /// <summary>Точка появления врага подальше от живых игроков, чтобы волна не возникала у них за спиной.</summary>
+        Vector2 EnemySpawn()
+        {
+            Vector2 best = m_EnemySpots[0];
+            float bestScore = -1f;
+            for (int k = 0; k < 8; k++)
+            {
+                Vector2 p = m_EnemySpots[Random.Range(0, m_EnemySpots.Count)] + Random.insideUnitCircle * 0.3f;
+                float d = DistanceToPlayers(p, null);
+                if (d > 10f)
+                    return p;
+                if (d > bestScore) { bestScore = d; best = p; }
+            }
+            return best;
+        }
+
+        /// <summary>Точка возрождения в PvP: самая далёкая от соперников из нескольких случайных.</summary>
+        Vector2 ArenaSpawn(Fighter who)
+        {
+            Vector2 best = m_ArenaSpots[0];
+            float bestScore = -1f;
+            for (int k = 0; k < 10; k++)
+            {
+                Vector2 p = m_ArenaSpots[Random.Range(0, m_ArenaSpots.Count)];
+                float d = DistanceToPlayers(p, who);
+                if (d > bestScore) { bestScore = d; best = p; }
+            }
+            return best;
+        }
+
+        static float DistanceToPlayers(Vector2 p, Fighter except)
+        {
+            float min = 999f;
+            foreach (var f in Fighter.All)
+                if (f.Team == Team.Players && !f.IsDead && f != except)
+                    min = Mathf.Min(min, Vector2.Distance(p, f.Position));
+            return min;
+        }
+
+        /// <summary>Возвращает оружие и аптечки на их места на карте, если там пусто.</summary>
+        void RefillPickups()
+        {
+            foreach (var (pos, type) in m_PickupSpots)
+            {
+                bool taken = false;
+                foreach (var p in Pickup.All)
+                    if (p != null && p.IsSpawned && Vector2.Distance(p.transform.position, pos) < 1f)
+                        taken = true;
+                if (!taken)
+                    SpawnPickup(pos, type, WeaponStats.Of(type).MaxAmmo);
+            }
         }
 
         void SpawnEnemy(Vector2 p, WeaponType weapon)
@@ -152,6 +306,8 @@ namespace StickmanGame
             m_Spawned.Add(no);
             return pickup;
         }
+
+        // ---------------- сервер: действия и смерти ----------------
 
         /// <summary>
         /// ПКМ / E. Рядом есть оружие: берём его, своё кладём на пол. Рядом ничего нет, а в руках
@@ -220,10 +376,23 @@ namespace StickmanGame
                 ScoreRpc(dead.Position + Vector2.up * 2.3f, text, Combo.Value);
                 string who = killer != null && killer.Team == Team.Players ? $"игроком {killer.OwnerClientId}" : "без игрока";
                 GameApp.Log($"враг убит {who} ({(melee ? "ближний бой" : "пуля")}), осталось {EnemiesLeft.Value}, очки {Score.Value}");
+                return;
             }
-            else
+
+            if (!IsPvp)
             {
-                GameApp.Log($"игрок {dead.OwnerClientId} погиб");
+                GameApp.Log($"игрок {dead.OwnerClientId} погиб на волне {Wave.Value}");
+                return;
+            }
+
+            dead.RespawnAt.Value = Now + RespawnDelay;
+            if (killer != null && killer != dead && killer.Team == Team.Players)
+            {
+                killer.Kills.Value++;
+                KillFeedRpc(dead.Position + Vector2.up * 2.3f, $"{PlayerName(killer.OwnerClientId)}  {killer.Kills.Value}");
+                GameApp.Log($"игрок {killer.OwnerClientId} убил игрока {dead.OwnerClientId}, счёт {killer.Kills.Value}");
+                if (killer.Kills.Value >= KillLimit)
+                    FinishPvp(killer);
             }
         }
 
@@ -254,26 +423,73 @@ namespace StickmanGame
                 }
             }
 
-            int alivePlayers = 0, players = 0;
+            if (IsPvp)
+                UpdatePvp();
+            else
+                UpdateSurvival();
+        }
+
+        void UpdateSurvival()
+        {
+            int alive = 0, players = 0;
             foreach (var f in Fighter.All)
                 if (f.Team == Team.Players)
                 {
                     players++;
-                    if (!f.IsDead) alivePlayers++;
+                    if (!f.IsDead) alive++;
                 }
-            if (EnemiesLeft.Value == 0 && EnemiesTotal.Value > 0)
-                Finish(MatchState.Cleared);
-            else if (players > 0 && alivePlayers == 0)
-                Finish(MatchState.Failed);
+            if (players > 0 && alive == 0)
+            {
+                EndTime.Value = Now;
+                State.Value = MatchState.Failed;
+                return;
+            }
+
+            if (NextWaveAt.Value < 0f && EnemiesLeft.Value == 0 && Wave.Value > 0)
+            {
+                // Волна зачищена: бонус за волну и короткая передышка.
+                int bonus = 250 * Wave.Value;
+                Score.Value += bonus;
+                NextWaveAt.Value = Now + WaveBreak;
+                WaveRpc(Wave.Value, true);
+                GameApp.Log($"волна {Wave.Value} пройдена, бонус {bonus}, очки {Score.Value}");
+            }
+            else if (NextWaveAt.Value >= 0f && Now >= NextWaveAt.Value)
+            {
+                StartWave(Wave.Value + 1);
+            }
         }
 
-        void Finish(MatchState result)
+        void UpdatePvp()
         {
-            EndTime.Value = NetworkManager.ServerTime.TimeAsFloat;
-            State.Value = result;
+            foreach (var f in Fighter.All)
+                if (f.Team == Team.Players && f.IsDead && f.RespawnAt.Value >= 0f && Now >= f.RespawnAt.Value)
+                    f.Revive(ArenaSpawn(f), resetStats: false);
+
+            if (Time.time >= m_NextRefill)
+            {
+                m_NextRefill = Time.time + 10f;
+                RefillPickups();
+            }
+
+            if (Elapsed >= TimeLimit)
+            {
+                Fighter leader = null;
+                foreach (var f in Fighter.All)
+                    if (f.Team == Team.Players && (leader == null || f.Kills.Value > leader.Kills.Value))
+                        leader = f;
+                FinishPvp(leader);
+            }
         }
 
-        /// <summary>Перезапуск: хост в любой момент, остальные после конца раунда.</summary>
+        void FinishPvp(Fighter winner)
+        {
+            Winner.Value = winner != null ? (int)winner.OwnerClientId + 1 : 0;
+            EndTime.Value = Now;
+            State.Value = MatchState.Finished;
+        }
+
+        /// <summary>Перезапуск: хост в любой момент, остальные после конца матча.</summary>
         [Rpc(SendTo.Server)]
         public void RequestRestartRpc(RpcParams p = default)
         {
@@ -281,12 +497,31 @@ namespace StickmanGame
                 StartRound();
         }
 
+        // ---------------- эффекты у всех ----------------
+
         [Rpc(SendTo.ClientsAndHost)]
         void ScoreRpc(Vector2 at, string text, int combo)
         {
             Fx.Popup(at, text, Palette.Pink, big: true);
             // Каждое следующее убийство в комбо звенит на полтона выше: слышно, что серия растёт.
             Sfx.Play("score", 0.55f, 0f, Mathf.Pow(1.0595f, Mathf.Min(combo - 1, 12)));
+        }
+
+        [Rpc(SendTo.ClientsAndHost)]
+        void KillFeedRpc(Vector2 at, string text)
+        {
+            Fx.Popup(at, text, Palette.Yellow, big: true);
+            Sfx.Play("score", 0.5f, 0f);
+        }
+
+        [Rpc(SendTo.ClientsAndHost)]
+        void WaveRpc(int wave, bool cleared)
+        {
+            GameUi.Instance?.Banner(cleared ? $"ВОЛНА {wave} ПРОЙДЕНА" : $"ВОЛНА {wave}", cleared ? Palette.Cyan : Palette.Pink);
+            if (cleared)
+                Sfx.Play("clear", 0.8f, 0f);
+            else if (wave > 1)
+                Sfx.Play("alert", 0.8f, 0f, 0.8f);
         }
 
         [Rpc(SendTo.ClientsAndHost)]
@@ -300,7 +535,7 @@ namespace StickmanGame
         void ThrowRpc(Vector2 at) => Sfx.PlayAt("swing", at);
 
         [Rpc(SendTo.ClientsAndHost)]
-        void ResetVisualsRpc(int round)
+        void ResetVisualsRpc()
         {
             Fx.ClearDecals();
             Sfx.Music("music_game");
