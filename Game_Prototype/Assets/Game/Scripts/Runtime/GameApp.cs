@@ -1,0 +1,314 @@
+using System;
+using System.Collections;
+using System.Globalization;
+using System.IO;
+using Unity.Netcode;
+using Unity.Netcode.Transports.UTP;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace StickmanGame
+{
+    /// <summary>
+    /// Точка входа: меню и запуск сети. Одиночная игра это хост, слушающий только 127.0.0.1:
+    /// код боя один и тот же, просто подключиться больше некому.
+    ///
+    /// Ключи для автоматических прогонов (без них открывается меню):
+    ///   -single | -host | -join 127.0.0.1    сразу запустить режим
+    ///   -port 7777                           порт UDP
+    ///   -autopilot                           играет ИИ (проверка и запись видео)
+    ///   -capture папка -fps 30               сохранять каждый кадр в PNG
+    ///   -quitafter 90                        выйти через N секунд или через 4 с после конца раунда
+    ///   -rounds 2                            сыграть N раундов подряд (хост перезапускает уровень сам)
+    /// </summary>
+    [RequireComponent(typeof(NetworkManager))]
+    public class GameApp : MonoBehaviour
+    {
+        public GameObject MatchPrefab;
+        public GameObject EnemyPrefab;
+        public GameObject PickupPrefab;
+        public int MaxPlayers = 4;
+
+        public static GameApp Instance { get; private set; }
+        public static bool IsSingleplayer { get; private set; }
+        public static bool InputBlocked => Instance == null || Instance.m_Ui == null || Instance.m_Ui.MenuVisible || Instance.m_Ui.PauseVisible;
+
+        NetworkManager m_Net;
+        UnityTransport m_Transport;
+        GameUi m_Ui;
+        ushort m_Port = 7777;
+        float m_QuitAfter = -1f, m_EndedAt = -1f;
+        string m_CaptureDir;
+        int m_CaptureFrame;
+        int m_RoundsLeft = 1;
+
+        void Awake()
+        {
+            Instance = this;
+            m_Net = GetComponent<NetworkManager>();
+            m_Transport = GetComponent<UnityTransport>();
+            Application.targetFrameRate = 120;
+            Application.runInBackground = true;
+
+            foreach (var prefab in new[] { MatchPrefab, EnemyPrefab, PickupPrefab })
+                if (prefab != null && !Registered(prefab))
+                    m_Net.AddNetworkPrefab(prefab);
+
+            m_Net.NetworkConfig.ConnectionApproval = true;
+            m_Net.ConnectionApprovalCallback = Approve;
+            m_Net.OnServerStarted += OnServerStarted;
+            m_Net.OnClientConnectedCallback += OnClientConnected;
+            m_Net.OnClientDisconnectCallback += OnClientDisconnected;
+            m_Net.OnTransportFailure += () => BackToMenu("сбой сетевого транспорта");
+
+            m_Ui = new GameObject("GameUi").AddComponent<GameUi>();
+            m_Ui.SingleClicked += StartSingle;
+            m_Ui.HostClicked += StartHostGame;
+            m_Ui.JoinClicked += Join;
+            m_Ui.QuitClicked += Application.Quit;
+            m_Ui.ResumeClicked += () => SetPause(false);
+            m_Ui.RestartClicked += () => { SetPause(false); Restart(); };
+            m_Ui.MenuClicked += () => BackToMenu("");
+        }
+
+        bool Registered(GameObject prefab)
+        {
+            foreach (var list in m_Net.NetworkConfig.Prefabs.NetworkPrefabsLists)
+            {
+                if (list == null) continue;
+                foreach (var entry in list.PrefabList)
+                    if (entry.Prefab == prefab) return true;
+            }
+            return false;
+        }
+
+        void Start()
+        {
+            Sfx.Music(true);
+            m_Port = (ushort)ArgInt("-port", 7777);
+            m_QuitAfter = ArgInt("-quitafter", -1);
+            m_RoundsLeft = ArgInt("-rounds", 1);
+            PlayerBrain.Autopilot = HasArg("-autopilot");
+            m_CaptureDir = Arg("-capture");
+            if (!string.IsNullOrEmpty(m_CaptureDir))
+            {
+                Directory.CreateDirectory(m_CaptureDir);
+                // Фиксированный шаг времени на кадр: видео идёт ровно, даже если запись тормозит.
+                Time.captureFramerate = ArgInt("-fps", 30);
+                StartCoroutine(Capture());
+            }
+
+            if (HasArg("-single")) StartSingle();
+            else if (HasArg("-host")) StartHostGame();
+            else if (Arg("-join") != null) Join(Arg("-join"));
+        }
+
+        // ---------------- режимы ----------------
+
+        void StartSingle()
+        {
+            IsSingleplayer = true;
+            m_Transport.SetConnectionData("127.0.0.1", m_Port, "127.0.0.1");
+            if (!m_Net.StartHost())
+            {
+                BackToMenu($"не удалось запустить игру: порт {m_Port} занят");
+                return;
+            }
+            Log("одиночная игра запущена");
+            m_Ui.ShowGame();
+        }
+
+        void StartHostGame()
+        {
+            IsSingleplayer = false;
+            m_Transport.SetConnectionData("127.0.0.1", m_Port, "0.0.0.0");
+            if (!m_Net.StartHost())
+            {
+                BackToMenu($"не удалось создать сервер: порт {m_Port} занят");
+                return;
+            }
+            Log($"сервер создан, порт {m_Port}/udp, ждём игроков (до {MaxPlayers})");
+            m_Ui.ShowGame();
+        }
+
+        void Join(string address)
+        {
+            IsSingleplayer = false;
+            address = (address ?? "").Trim();
+            ushort port = m_Port;
+            int colon = address.LastIndexOf(':');
+            if (colon > 0 && ushort.TryParse(address.Substring(colon + 1), out var p))
+            {
+                port = p;
+                address = address.Substring(0, colon);
+            }
+            if (address.Length == 0)
+            {
+                m_Ui.SetStatus("введите адрес сервера");
+                return;
+            }
+            m_Transport.SetConnectionData(address, port);
+            if (!m_Net.StartClient())
+            {
+                m_Ui.SetStatus("не удалось начать подключение");
+                return;
+            }
+            Log($"подключение к {address}:{port}");
+            m_Ui.SetStatus($"подключение к {address}:{port} ...");
+            StartCoroutine(JoinTimeout());
+        }
+
+        IEnumerator JoinTimeout()
+        {
+            float until = Time.unscaledTime + 10f;
+            while (Time.unscaledTime < until && m_Net.IsListening && !m_Net.IsConnectedClient)
+                yield return null;
+            if (m_Net.IsListening && !m_Net.IsConnectedClient)
+                BackToMenu("сервер не ответил за 10 секунд");
+        }
+
+        void Approve(NetworkManager.ConnectionApprovalRequest request, NetworkManager.ConnectionApprovalResponse response)
+        {
+            int count = m_Net.ConnectedClientsIds.Count;
+            bool self = request.ClientNetworkId == NetworkManager.ServerClientId;
+            if (!self && (IsSingleplayer || count >= MaxPlayers))
+            {
+                response.Approved = false;
+                response.Reason = IsSingleplayer ? "это одиночная игра" : "сервер заполнен";
+                return;
+            }
+            response.Approved = true;
+            response.CreatePlayerObject = true;
+            response.Position = Layout.PlayerSpawn(count);
+        }
+
+        void OnServerStarted()
+        {
+            var match = Instantiate(MatchPrefab);
+            match.GetComponent<NetworkObject>().Spawn(true);
+        }
+
+        void OnClientConnected(ulong id)
+        {
+            if (id == m_Net.LocalClientId && !m_Net.IsServer)
+            {
+                Log("подключено к серверу");
+                m_Ui.ShowGame();
+            }
+            else if (m_Net.IsServer)
+                Log($"игрок {id} подключился, всего {m_Net.ConnectedClientsIds.Count}");
+        }
+
+        void OnClientDisconnected(ulong id)
+        {
+            if (m_Net.IsServer)
+            {
+                if (id != NetworkManager.ServerClientId)
+                    Log($"игрок {id} отключился");
+                return;
+            }
+            string reason = string.IsNullOrEmpty(m_Net.DisconnectReason) ? "соединение с сервером потеряно" : m_Net.DisconnectReason;
+            BackToMenu(reason);
+        }
+
+        void Restart()
+        {
+            MatchDirector.Instance?.RequestRestartRpc();
+        }
+
+        void BackToMenu(string status)
+        {
+            if (m_Net.IsListening)
+                m_Net.Shutdown();
+            Time.timeScale = 1f;
+            IsSingleplayer = false;
+            if (!string.IsNullOrEmpty(status))
+                Log("в меню: " + status);
+            m_Ui.ShowMenu(status);
+        }
+
+        void SetPause(bool on)
+        {
+            m_Ui.ShowPause(on, m_Net.IsServer);
+            // Настоящая пауза только в одиночной игре: в сетевой время у всех общее.
+            Time.timeScale = on && IsSingleplayer ? 0f : 1f;
+        }
+
+        void Update()
+        {
+            var kb = Keyboard.current;
+            bool inGame = m_Net.IsListening && !m_Ui.MenuVisible;
+            if (kb != null && inGame)
+            {
+                if (kb.escapeKey.wasPressedThisFrame)
+                {
+                    var match = MatchDirector.Instance;
+                    if (match != null && match.State.Value != MatchState.Playing && !m_Ui.PauseVisible)
+                        BackToMenu("");
+                    else
+                        SetPause(!m_Ui.PauseVisible);
+                }
+                if (kb.rKey.wasPressedThisFrame && !m_Ui.PauseVisible)
+                    Restart();
+            }
+
+            // Автоматический прогон: выходим после конца раунда или по таймеру.
+            var m = MatchDirector.Instance;
+            // Время конца берём игровое: при записи кадров оно идёт ровно 1/fps за кадр,
+            // и в видео остаётся 4 секунды итогового экрана.
+            if (m != null && m.State.Value != MatchState.Playing && m_EndedAt < 0f)
+                m_EndedAt = Time.time;
+            bool timeout = Time.realtimeSinceStartup > m_QuitAfter;
+            bool ended = m_EndedAt >= 0f && Time.time - m_EndedAt > 4f;
+            if (ended && m_RoundsLeft > 1 && m_Net.IsServer)
+            {
+                // -rounds N: после итогового экрана хост сам начинает уровень заново.
+                m_RoundsLeft--;
+                m_EndedAt = -1f;
+                Log($"следующий раунд, осталось раундов {m_RoundsLeft}");
+                m.StartRound();
+                return;
+            }
+            if (m_QuitAfter > 0f && (timeout || ended))
+            {
+                Log($"автоматический выход, итог: {(m != null ? m.State.Value.ToString() : "нет раунда")}, очки {(m != null ? m.Score.Value : 0)}, убито {(m != null ? m.EnemiesTotal.Value - m.EnemiesLeft.Value : 0)} из {(m != null ? m.EnemiesTotal.Value : 0)}");
+                m_QuitAfter = -1f;
+                if (m_Net.IsListening)
+                    m_Net.Shutdown();
+                Application.Quit();
+            }
+        }
+
+        IEnumerator Capture()
+        {
+            var wait = new WaitForEndOfFrame();
+            while (true)
+            {
+                yield return wait;
+                if (m_Ui.MenuVisible)
+                    continue;
+                ScreenCapture.CaptureScreenshot(Path.Combine(m_CaptureDir, $"frame_{m_CaptureFrame++:00000}.png"));
+            }
+        }
+
+        public static void Log(string message)
+        {
+            Debug.Log($"[Game {DateTime.Now:HH:mm:ss}] {message}");
+        }
+
+        static bool HasArg(string name) => Array.Exists(Environment.GetCommandLineArgs(),
+            a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase));
+
+        static string Arg(string name)
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length - 1; i++)
+                if (string.Equals(args[i], name, StringComparison.OrdinalIgnoreCase))
+                    return args[i + 1];
+            return null;
+        }
+
+        static int ArgInt(string name, int fallback) =>
+            int.TryParse(Arg(name), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : fallback;
+    }
+}
